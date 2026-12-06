@@ -13,8 +13,10 @@ struct ContentView: View {
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
                     PreviewPane()
-                    Divider()
-                    PageStrip()
+                    if !model.books.isEmpty {
+                        Divider()
+                        PageStrip()
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 Divider()
@@ -87,7 +89,8 @@ struct BookListView: View {
                     .multilineTextAlignment(.center)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Button(L("Choose Files…")) { model.openPanel() }
+                Button { model.openPanel() } label: { Label(L("Add Files"), systemImage: "plus") }
+                    .controlSize(.large)
             }
             .padding()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -232,22 +235,24 @@ struct PreviewPane: View {
                 .labelsHidden()
                 .frame(width: 300)
                 Spacer()
-                ZoomControl(zoom: $zoom, focus: $focus)
-                if model.isPreviewLoading { ProgressView().controlSize(.small) }
+                // Zoom and page controls mean nothing until a volume is loaded.
                 if model.primaryBook != nil {
+                    ZoomControl(zoom: $zoom, focus: $focus)
+                    if model.isPreviewLoading { ProgressView().controlSize(.small) }
                     Text("\(model.pageIndex + 1) / \(model.previewPages.count)")
                         .font(.callout).monospacedDigit().foregroundStyle(.secondary)
+                    Button { model.step(-1) } label: { Image(systemName: "chevron.left") }
+                        .keyboardShortcut("[", modifiers: [])
+                        .help(L("Previous page ( [ )"))
+                    Button { model.step(1) } label: { Image(systemName: "chevron.right") }
+                        .keyboardShortcut("]", modifiers: [])
+                        .help(L("Next page ( ] )"))
                 }
-                Button { model.step(-1) } label: { Image(systemName: "chevron.left") }
-                    .keyboardShortcut("[", modifiers: [])
-                    .help(L("Previous page ( [ )"))
-                Button { model.step(1) } label: { Image(systemName: "chevron.right") }
-                    .keyboardShortcut("]", modifiers: [])
-                    .help(L("Next page ( ] )"))
             }
             .padding(8)
             Divider()
             content
+            if !model.books.isEmpty {
             Divider()
             HStack {
                 if let summary = model.processedPreview?.summary {
@@ -267,6 +272,7 @@ struct PreviewPane: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
+            }
         }
         .background(Color(nsColor: .underPageBackgroundColor))
     }
@@ -275,7 +281,7 @@ struct PreviewPane: View {
         if model.books.isEmpty {
             VStack(alignment: .leading, spacing: 14) {
                 Text(L("Get started")).font(.title2.weight(.semibold))
-                Label(L("Drop comic files or folders on the left"), systemImage: "1.circle.fill")
+                Label(L("Click Add Files, or drop comic files or folders on the left"), systemImage: "1.circle.fill")
                 Label(L("Choose your reading device and file format on the right"), systemImage: "2.circle.fill")
                 Label(L("Check the preview, then click Convert"), systemImage: "3.circle.fill")
             }
@@ -514,20 +520,28 @@ struct BatchBar: View {
 /// everything else sits under "Advanced settings", which starts closed.
 struct OptionsPanel: View {
     @EnvironmentObject var model: AppModel
-    @AppStorage("ComicPress.showAdvanced") private var showAdvanced = false
+    // Starts closed on every launch so a beginner first sees only the three steps.
+    @State private var showAdvanced = false
 
     private var preset: DevicePreset { DevicePreset.preset(id: model.settings.presetID) }
 
     var body: some View {
         Form {
             Section(L("1. Reading device")) {
-                Picker(L("Device"), selection: $model.settings.presetID) {
-                    ForEach(DevicePreset.Group.allCases, id: \.self) { group in
-                        Section(group.label) {
-                            ForEach(DevicePreset.all.filter { $0.group == group }) { p in
-                                Text(p.displayName).tag(p.id)
+                StackedRow(L("Device")) {
+                    Picker(L("Device"), selection: $model.settings.presetID) {
+                        ForEach(DevicePreset.Group.allCases, id: \.self) { group in
+                            Section(group.label) {
+                                ForEach(DevicePreset.all.filter { $0.group == group }) { p in
+                                    // Name only, so it fits; the screen size is shown below.
+                                    Text(p.group == .custom ? p.displayName : L(p.name)).tag(p.id)
+                                }
                             }
                         }
+                    }
+                    if model.settings.presetID != DevicePreset.customID {
+                        Text(L("Screen %@ pixels", "\(preset.width)×\(preset.height)"))
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 if model.settings.presetID == DevicePreset.customID {
@@ -537,15 +551,19 @@ struct OptionsPanel: View {
                         TextField(L("Height"), value: $model.settings.customHeight, format: .number)
                     }
                 }
-                Picker(L("Reading direction"), selection: $model.settings.readingDirection) {
-                    ForEach(ReadingDirection.allCases) { Text($0.label).tag($0) }
+                StackedRow(L("Reading direction")) {
+                    Picker(L("Reading direction"), selection: $model.settings.readingDirection) {
+                        ForEach(ReadingDirection.allCases) { Text($0.label).tag($0) }
+                    }
                 }
             }
 
             Section(L("2. Save as")) {
-                Picker(L("Format"), selection: $model.settings.exportFormat) {
-                    ForEach(ExportFormat.available) { f in
-                        Text(f == preset.group.recommendedFormat ? L("%@ (recommended)", f.label) : f.label).tag(f)
+                StackedRow(L("Format")) {
+                    Picker(L("Format"), selection: $model.settings.exportFormat) {
+                        ForEach(ExportFormat.available) { f in
+                            Text(f == preset.group.recommendedFormat ? L("%@ (recommended)", f.label) : f.label).tag(f)
+                        }
                     }
                 }
                 // The format follows the device, so the explanation only shows when the
@@ -623,8 +641,10 @@ struct OptionsPanel: View {
             Toggle(L("Sharpen"), isOn: $model.settings.sharpen)
         }
         Section(L("Pages")) {
-            Picker(L("Fit"), selection: $model.settings.fitMode) {
-                ForEach(FitMode.allCases) { Text($0.label).tag($0) }
+            StackedRow(L("Fit")) {
+                Picker(L("Fit"), selection: $model.settings.fitMode) {
+                    ForEach(FitMode.allCases) { Text($0.label).tag($0) }
+                }
             }
             if model.settings.fitMode == .fill {
                 LabeledSlider(title: L("Trim at most"), value: $model.settings.fillMaxTrimPercent,
@@ -636,13 +656,10 @@ struct OptionsPanel: View {
             }
             // Label above the menu: beside it, the long choices ("Rotate to fill the screen")
             // are truncated in the 340pt inspector.
-            VStack(alignment: .leading, spacing: 6) {
-                Text(L("Two-page spreads"))
+            StackedRow(L("Two-page spreads")) {
                 Picker(L("Two-page spreads"), selection: $model.settings.spreadMode) {
                     ForEach(SpreadMode.allCases) { Text($0.label).tag($0) }
                 }
-                .labelsHidden()
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         Section(L("File size")) {
@@ -678,6 +695,25 @@ struct OptionsPanel: View {
                 fresh.readingDirection = keep.readingDirection
                 model.settings = fresh
             }
+        }
+    }
+}
+
+/// A setting whose choices are long names: the label sits above and the menu gets the
+/// full width of the inspector, so names like "Kindle Paperwhite 11th gen (6.8\")" are not cut off.
+struct StackedRow<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: Content
+    init(_ title: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+            content
+                .labelsHidden()
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
