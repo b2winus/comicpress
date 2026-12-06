@@ -63,8 +63,12 @@ final class ZipWriter {
         }
         handle = h
         let c = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day, .hour, .minute, .second], from: Date())
-        dosTime = UInt16(((c.hour ?? 0) << 11) | ((c.minute ?? 0) << 5) | ((c.second ?? 0) / 2))
-        dosDate = UInt16((((c.year ?? 1980) - 1980) << 9) | ((c.month ?? 1) << 5) | (c.day ?? 1))
+        let hour: Int = c.hour ?? 0, minute: Int = c.minute ?? 0, second: Int = c.second ?? 0
+        let year: Int = max((c.year ?? 1980) - 1980, 0), month: Int = c.month ?? 1, day: Int = c.day ?? 1
+        let t: Int = (hour << 11) | (minute << 5) | (second / 2)
+        let d: Int = (year << 9) | (month << 5) | day
+        dosTime = UInt16(truncatingIfNeeded: t)
+        dosDate = UInt16(truncatingIfNeeded: d)
     }
 
     func add(name: String, data: Data) throws {
