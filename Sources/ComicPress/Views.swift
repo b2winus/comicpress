@@ -23,16 +23,19 @@ struct ContentView: View {
             }
         }
         .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button { model.openPanel() } label: { Label(L("Import"), systemImage: "plus") }
-                    .help(L("Import files or folders (⌘O)"))
-                Button { model.removeBooks(model.selectedBookIDs) } label: { Label(L("Remove"), systemImage: "minus") }
-                    .disabled(model.selectedBookIDs.isEmpty)
-                    .help(L("Remove selected volumes from the list"))
-                Button { model.exportAll() } label: { Label(L("Convert All"), systemImage: "square.and.arrow.up.on.square") }
-                    .disabled(model.books.isEmpty)
-                    .help(L("Convert every volume (⌘E)"))
+            // One clearly labelled button. Removing (Delete key, right-click) and converting
+            // (the button under the settings) live where people look for them.
+            ToolbarItem(placement: .primaryAction) {
+                Button { model.openPanel() } label: {
+                    Label(L("Add Files"), systemImage: "plus").labelStyle(.titleAndIcon)
+                }
+                .help(L("Import files or folders (⌘O)"))
             }
+        }
+        // Picking a reader also picks the file type it opens best.
+        .onChange(of: model.settings.presetID) { _ in
+            let rec = DevicePreset.preset(id: model.settings.presetID).group.recommendedFormat
+            if let rec, ExportFormat.available.contains(rec) { model.settings.exportFormat = rec }
         }
         .dropDestination(for: URL.self) { urls, _ in
             model.importURLs(urls)
@@ -208,13 +211,12 @@ struct PreviewPane: View {
     @State private var focus: UnitPoint = .center
 
     enum Mode: String, CaseIterable, Identifiable {
-        case original, processed, sideBySide, device
+        case sideBySide, processed, device
         var id: String { rawValue }
         var label: String {
             switch self {
-            case .original: return L("Original")
             case .processed: return L("Result")
-            case .sideBySide: return L("Side by Side")
+            case .sideBySide: return L("Before / After")
             case .device: return L("On Device")
             }
         }
@@ -228,7 +230,7 @@ struct PreviewPane: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(width: 380)
+                .frame(width: 300)
                 Spacer()
                 ZoomControl(zoom: $zoom, focus: $focus)
                 if model.isPreviewLoading { ProgressView().controlSize(.small) }
@@ -248,20 +250,20 @@ struct PreviewPane: View {
             content
             Divider()
             HStack {
-                Text(model.processedPreview?.summary ?? " ")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                Spacer()
-                if let page = model.previewPageBytes, let volume = model.volumeEstimate {
-                    Text(L("This page %@ · volume ≈ %@", formatBytes(Int64(page)), formatBytes(volume)))
+                if let summary = model.processedPreview?.summary {
+                    Label(L("What was fixed"), systemImage: "wand.and.stars")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .help(L("Estimated from the page shown. Pages with more detail are larger."))
+                        .help(summary + "\n" + L("Target %d×%d", model.settings.targetWidth, model.settings.targetHeight))
                 }
-                Text(L("Target %d×%d", model.settings.targetWidth, model.settings.targetHeight))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Spacer()
+                if let page = model.previewPageBytes, let volume = model.volumeEstimate {
+                    Text(L("Estimated size ≈ %@", formatBytes(volume)))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .help(L("This page %@ · volume ≈ %@", formatBytes(Int64(page)), formatBytes(volume)) + "\n"
+                              + L("Estimated from the page shown. Pages with more detail are larger."))
+                }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
@@ -291,13 +293,11 @@ struct PreviewPane: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             HStack(spacing: 20) {
-                if mode != .processed {
+                if mode == .sideBySide {
                     panel(L("Original"), model.originalPreview.map { [$0] } ?? [])
                 }
-                if mode != .original {
-                    panel(L("Result"), model.processedPreview?.images ?? [],
-                          spans: resultSpans)
-                }
+                panel(L("Result"), model.processedPreview?.images ?? [],
+                      spans: resultSpans)
             }
             .padding()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -479,13 +479,24 @@ struct BatchBar: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            // Side by side when the labels fit; stacked when a translation
-            // (e.g. "Convertir les 12 sélectionnés") would be truncated.
-            ViewThatFits(in: .horizontal) {
-                HStack { convertButtons }
-                VStack { convertButtons }
+            Button {
+                model.exportAll()
+            } label: {
+                Text(model.books.count > 1 ? L("Convert All %d Volumes", model.books.count) : L("Convert"))
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
             }
+            .buttonStyle(.borderedProminent)
             .controlSize(.large)
+            .disabled(model.books.isEmpty || model.isBatchRunning)
+            // Only offered when some, not all, volumes are selected.
+            if model.books.count > 1, !model.selectedBookIDs.isEmpty,
+               model.selectedBookIDs.count < model.books.count {
+                Button(L("Only the %d selected", model.selectedBookIDs.count)) { model.exportSelected() }
+                    .buttonStyle(.link)
+                    .font(.callout)
+                    .disabled(model.isBatchRunning)
+            }
             Text(L("Saves as %@ for %@", model.settings.exportFormat.label, model.settings.deviceName))
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -495,28 +506,6 @@ struct BatchBar: View {
         .padding(12)
     }
 
-    @ViewBuilder private var convertButtons: some View {
-        Button {
-            model.exportSelected()
-        } label: {
-            Text(model.selectedBookIDs.count > 1
-                 ? L("Convert %d Selected", model.selectedBookIDs.count)
-                 : L("Convert"))
-                .lineLimit(1)
-                .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.borderedProminent)
-        .disabled(model.selectedBookIDs.isEmpty)
-
-        Button {
-            model.exportAll()
-        } label: {
-            Text(L("Convert All (%d)", model.books.count))
-                .lineLimit(1)
-                .frame(maxWidth: .infinity)
-        }
-        .disabled(model.books.isEmpty)
-    }
 }
 
 // MARK: - Options
@@ -531,7 +520,7 @@ struct OptionsPanel: View {
 
     var body: some View {
         Form {
-            Section(L("Reading device")) {
+            Section(L("1. Reading device")) {
                 Picker(L("Device"), selection: $model.settings.presetID) {
                     ForEach(DevicePreset.Group.allCases, id: \.self) { group in
                         Section(group.label) {
@@ -553,31 +542,21 @@ struct OptionsPanel: View {
                 }
             }
 
-            Section(L("Save as")) {
+            Section(L("2. Save as")) {
                 Picker(L("Format"), selection: $model.settings.exportFormat) {
-                    ForEach(ExportFormat.available) { Text($0.label).tag($0) }
-                }
-                FormatHint(format: model.settings.exportFormat)
-                if model.settings.exportFormat.isKindle {
-                    Toggle(L("Sort volumes in series order on Kindle"), isOn: $model.settings.kindleSortTitle)
-                        .help(L("Kindle does not group copied books by series. The title starts with the series and volume number (“Series 01”) so the library lists them in order."))
-                }
-                if let rec = preset.group.recommendedFormat, rec != model.settings.exportFormat,
-                   ExportFormat.available.contains(rec) {
-                    // Stacked rather than side by side: in the 340pt inspector the
-                    // translated sentence and button do not fit on one line.
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(L("Recommended for this device: %@", rec.label))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Button(L("Use %@", rec.label)) { model.settings.exportFormat = rec }
-                            .controlSize(.small)
+                    ForEach(ExportFormat.available) { f in
+                        Text(f == preset.group.recommendedFormat ? L("%@ (recommended)", f.label) : f.label).tag(f)
                     }
+                }
+                // The format follows the device, so the explanation only shows when the
+                // user picked something else (or when Kindle tools are missing).
+                if model.settings.exportFormat != preset.group.recommendedFormat
+                    || model.settings.exportFormat == .mobi {
+                    FormatHint(format: model.settings.exportFormat)
                 }
             }
 
-            Section(L("Quality and size")) {
+            Section(L("3. Quality and size")) {
                 Picker(L("Image quality"), selection: $model.settings.sizePreset) {
                     ForEach(SizePreset.allCases) { Text($0.label).tag($0) }
                 }
@@ -679,6 +658,10 @@ struct OptionsPanel: View {
             }
         }
         Section(L("Output")) {
+            if model.settings.exportFormat.isKindle {
+                Toggle(L("Sort volumes in series order on Kindle"), isOn: $model.settings.kindleSortTitle)
+                    .help(L("Kindle does not group copied books by series. The title starts with the series and volume number (“Series 01”) so the library lists them in order."))
+            }
             Picker(L("File name"), selection: $model.settings.fileNaming) {
                 ForEach(FileNaming.allCases) { Text($0.label).tag($0) }
             }
@@ -1184,10 +1167,10 @@ struct ZoomControl: View {
                 .keyboardShortcut("=", modifiers: .command)
                 .help(L("Zoom in (⌘+)"))
             Button { zoom = 1; focus = .center } label: {
-                Text(zoom <= 1.01 ? L("Whole page") : String(format: "%.0f%%", Double(zoom) * 100))
+                Text(String(format: "%.0f%%", Double(zoom) * 100))
                     .monospacedDigit()
                     .lineLimit(1)
-                    .frame(width: 92)
+                    .frame(width: 44)
             }
             .buttonStyle(.borderless)
             .keyboardShortcut("0", modifiers: .command)
