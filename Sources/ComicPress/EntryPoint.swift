@@ -57,7 +57,7 @@ struct ComicPressApp: App {
 }
 
 /// Headless mode, handy for batch jobs and testing:
-///   ComicPress --convert <files/folders…> --out <dir> [--preset sn-manta] [--format cbz|epub|pdf|kindle|mobi|folder]
+///   ComicPress --convert <files/folders…> --out <dir> [--preset sn-manta] [--format cbz|epub|kepub|pdf|kindle|mobi|xtc|folder] [--no-strips] [--no-overview]
 ///                        [--ltr] [--color] [--no-deskew] [--no-crop] [--no-split]
 ///                        [--naming title|seriesVolume|original] [--title t] [--series s] [--volume n] [--writer w]
 ///                        [--lang en|ko|ja|zh|fr|es]   (language of messages)
@@ -93,6 +93,8 @@ enum CLI {
             case "--no-split": settings.spreadMode = .keep
             case "--spreads": settings.spreadMode = SpreadMode(rawValue: next() ?? "") ?? settings.spreadMode
             case "--no-sort-title": settings.kindleSortTitle = false
+            case "--no-strips": settings.smallScreenStrips = false
+            case "--no-overview": settings.stripOverview = false
             case "--fit": settings.fitMode = FitMode(rawValue: next() ?? "") ?? settings.fitMode
             case "--max-trim": settings.fillMaxTrimPercent = Double(next() ?? "") ?? settings.fillMaxTrimPercent
             case "--naming": settings.fileNaming = FileNaming(rawValue: next() ?? "") ?? settings.fileNaming

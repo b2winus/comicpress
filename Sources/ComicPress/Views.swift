@@ -315,7 +315,7 @@ struct PreviewPane: View {
     private var resultSpans: [ZoomSpan] {
         guard let r = model.processedPreview else { return [] }
         var spans = Array(repeating: ZoomSpan.whole, count: r.images.count)
-        if r.wasSplit, r.images.count >= 2 {
+        if r.wasSplit, r.stripCount == 0, r.images.count >= 2 {
             let rtl = model.settings.readingDirection == .rtl
             spans[r.images.count - 2] = rtl ? .rightHalf : .leftHalf
             spans[r.images.count - 1] = rtl ? .leftHalf : .rightHalf
@@ -556,6 +556,18 @@ struct OptionsPanel: View {
                         ForEach(ReadingDirection.allCases) { Text($0.label).tag($0) }
                     }
                 }
+                // Only for small screens such as the Xteink X4.
+                if model.settings.isSmallScreen {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle(L("Cut pages into strips big enough to read"), isOn: $model.settings.smallScreenStrips)
+                        Text(L("Each page becomes 3–4 overlapping strips shown sideways. Turn the reader to read them."))
+                            .font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if model.settings.smallScreenStrips {
+                        Toggle(L("Show the whole page first"), isOn: $model.settings.stripOverview)
+                    }
+                }
             }
 
             Section(L("2. Save as")) {
@@ -741,6 +753,8 @@ struct FormatHint: View {
                 }
             case .pdf:
                 Text(L("Kindle shows PDFs with its own margins. For Kindle, use the Kindle format."))
+            case .xtc:
+                Text(L("Xteink's own format: black-and-white pages made for the X4 screen. Copy it to the reader's SD card."))
             case .kepub:
                 Text(L("EPUB for Kobo's fast comic reader. Copy it to the Kobo over USB; it keeps the .kepub.epub ending."))
             case .epub:

@@ -145,6 +145,7 @@ struct ProcessResult {
     var isGrayscale: Bool = false
     var wasSplit: Bool = false
     var wasRotated: Bool = false
+    var stripCount: Int = 0
     var whiteBalanced: Bool = false
     var lightingFlattened: Bool = false
     var toneMatched: Bool = false
@@ -159,6 +160,7 @@ struct ProcessResult {
         parts.append(isGrayscale ? L("Grayscale") : L("Color"))
         if wasRotated { parts.append(L("Spread rotated")) }
         if wasSplit { parts.append(L("Spread split into 2 pages")) }
+        if stripCount > 0 { parts.append(L("Cut into %d strips for the small screen", stripCount)) }
         if let first = images.first { parts.append("\(first.width)×\(first.height)") }
         return parts.joined(separator: " · ")
     }
@@ -310,6 +312,35 @@ enum ImageProcessor {
                 let right = page.cropped(to: CGRect(x: r.minX + half, y: r.minY, width: r.width - half, height: r.height))
                 out += settings.readingDirection == .rtl ? [right, left] : [left, right]
                 result.wasSplit = true
+            }
+            pages = out
+        }
+
+        // 6b. Small screens (Xteink X4): cut each upright page into overlapping strips across the
+        // full page width, each turned sideways so it fills the screen. Text ends up about 1.7×
+        // larger than on a whole page. The reader turns the device to read them.
+        if settings.smallScreenStrips && settings.isSmallScreen && !isCover {
+            let tw = CGFloat(settings.targetWidth), th = CGFloat(settings.targetHeight)
+            let screenAspect = min(tw, th) / max(tw, th)          // 0.6 on 480×800
+            var out: [CIImage] = []
+            for p in pages {
+                let e = p.extent
+                guard e.height > e.width * 1.05 else { out.append(p); continue }  // only upright pages
+                let stripH = (e.width * screenAspect).rounded()
+                var n = Int((e.height / stripH).rounded(.up))
+                // At least ~5% overlap so no line of text is cut in two without also showing whole.
+                while n > 1 && (stripH * CGFloat(n) - e.height) / CGFloat(n - 1) < stripH * 0.05 { n += 1 }
+                guard n > 1 else { out.append(p); continue }
+                if settings.stripOverview { out.append(p) }
+                let step = (e.height - stripH) / CGFloat(n - 1)
+                for i in 0..<n {
+                    // Core Image's origin is bottom-left: the first strip is the top of the page.
+                    let y = (e.maxY - stripH - step * CGFloat(i)).rounded()
+                    let strip = p.cropped(to: CGRect(x: e.minX, y: max(e.minY, y), width: e.width, height: stripH))
+                    // Clockwise: the top of the strip faces the right edge of the screen.
+                    out.append(strip.transformed(by: CGAffineTransform(rotationAngle: -.pi / 2)))
+                }
+                result.stripCount += n
             }
             pages = out
         }

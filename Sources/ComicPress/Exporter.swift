@@ -70,13 +70,15 @@ enum Exporter {
         return candidate(n)
     }
 
-    static func makeWriter(_ format: ExportFormat, url: URL, rtl: Bool) throws -> BookWriter {
+    static func makeWriter(_ format: ExportFormat, url: URL, rtl: Bool,
+                           size: (Int, Int) = (480, 800)) throws -> BookWriter {
         switch format {
         case .cbz: return try CBZWriter(url: url, rtl: rtl)
         case .epub, .kepub: return try EPUBWriter(url: url, rtl: rtl)
         case .pdf: return try PDFWriter(url: url, rtl: rtl)
         case .kindle: return try AZW3Writer(url: url, rtl: rtl)
         case .mobi: return try EPUBWriter(url: url, rtl: rtl)  // turned into MOBI by kindlegen
+        case .xtc: return try XTCWriter(url: url, rtl: rtl, width: size.0, height: size.1)
         case .folder: return try FolderWriter(url: url)
         }
     }
@@ -93,6 +95,13 @@ enum Exporter {
         var settings = settings
         // Kindle fixed layout needs pages at the exact screen size.
         if settings.exportFormat.isKindle && settings.fitMode == .fit { settings.fitMode = .pad }
+        // XTC pages are re-read and dithered to 1 bit, so keep the in-between JPEGs clean.
+        if settings.exportFormat == .xtc {
+            if settings.fitMode == .fit { settings.fitMode = .pad }
+            settings.sizePreset = .custom
+            settings.jpegQuality = 0.95
+            settings.maxVolumeMB = 0
+        }
         let kindle = settings.exportFormat == .mobi  // the kindlegen route
         if kindle {
             guard KindleGen.isAvailable else { throw KindleGen.KindleGenError.notInstalled }
@@ -115,7 +124,8 @@ enum Exporter {
 
         let pages = book.effectivePages(settings.coverMode)
         let profile = (settings.uniformTone || settings.autoCrop) ? ToneProfile.build(for: pages, settings: settings) : nil
-        let writer = try makeWriter(settings.exportFormat, url: workURL, rtl: settings.readingDirection == .rtl)
+        let writer = try makeWriter(settings.exportFormat, url: workURL, rtl: settings.readingDirection == .rtl,
+                                    size: (settings.targetWidth, settings.targetHeight))
         var summary = ExportSummary(url: workURL)
         let total = pages.count
         let batch = max(2, ProcessInfo.processInfo.activeProcessorCount / max(1, settings.concurrentBooks))

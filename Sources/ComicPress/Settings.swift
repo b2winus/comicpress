@@ -27,7 +27,8 @@ struct DevicePreset: Identifiable, Hashable {
             case .kobo: return .kepub
             case .boox: return .cbz
             case .tablet: return .pdf
-            case .small, .ratio, .custom: return nil
+            case .small: return .xtc
+            case .ratio, .custom: return nil
             }
         }
     }
@@ -105,7 +106,7 @@ struct DevicePreset: Identifiable, Hashable {
 
 enum ExportFormat: String, CaseIterable, Identifiable, Codable {
     /// kindle = AZW3 written by ComicPress itself; mobi = MOBI made by Amazon's kindlegen (personal build only).
-    case cbz, epub, kepub, pdf, kindle, mobi, folder
+    case cbz, epub, kepub, pdf, kindle, mobi, xtc, folder
 
     var id: String { rawValue }
 
@@ -117,6 +118,7 @@ enum ExportFormat: String, CaseIterable, Identifiable, Codable {
         case .pdf: return "PDF"
         case .kindle: return "Kindle (AZW3)"
         case .mobi: return "MOBI (kindlegen)"
+        case .xtc: return "Xteink (XTC)"
         case .folder: return L("JPG folder")
         }
     }
@@ -144,6 +146,7 @@ enum ExportFormat: String, CaseIterable, Identifiable, Codable {
         case .pdf: return "pdf"
         case .kindle: return "azw3"
         case .mobi: return "mobi"
+        case .xtc: return "xtc"
         case .folder: return nil
         }
     }
@@ -270,6 +273,11 @@ struct ProcessingSettings: Codable, Equatable {
     /// Kindle cannot group sideloaded books by series, so the title starts with
     /// "Series 01" and the library sorts the volumes in order.
     var kindleSortTitle: Bool = true
+    /// Small screens (Xteink X4): cut each page into overlapping strips shown sideways,
+    /// so the text is big enough to read.
+    var smallScreenStrips: Bool = true
+    /// Before the strips, also show the whole page once.
+    var stripOverview: Bool = true
     var readingDirection: ReadingDirection = .rtl
 
     var exportFormat: ExportFormat = .cbz
@@ -296,6 +304,9 @@ struct ProcessingSettings: Codable, Equatable {
     var targetWidth: Int {
         presetID == DevicePreset.customID ? max(100, customWidth) : DevicePreset.preset(id: presetID).width
     }
+
+    /// Screens this small get pages cut into readable strips (when the option is on).
+    var isSmallScreen: Bool { min(targetWidth, targetHeight) <= 600 }
 
     var targetHeight: Int {
         presetID == DevicePreset.customID ? max(100, customHeight) : DevicePreset.preset(id: presetID).height
@@ -333,6 +344,8 @@ struct ProcessingSettings: Codable, Equatable {
         splitSpreads = v(.splitSpreads, d.splitSpreads)
         spreadMode = v(.spreadMode, splitSpreads ? d.spreadMode : .keep)
         kindleSortTitle = v(.kindleSortTitle, d.kindleSortTitle)
+        smallScreenStrips = v(.smallScreenStrips, d.smallScreenStrips)
+        stripOverview = v(.stripOverview, d.stripOverview)
         readingDirection = v(.readingDirection, d.readingDirection)
         exportFormat = v(.exportFormat, d.exportFormat)
         // Both builds share one container: a Kindle choice saved by the personal build
