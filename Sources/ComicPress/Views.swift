@@ -286,7 +286,7 @@ struct PreviewPane: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if mode == .device {
             DevicePreview(images: model.processedPreview?.images ?? [], settings: model.settings,
-                          zoom: $zoom, focus: $focus)
+                          zoom: $zoom, focus: $focus, spans: resultSpans)
                 .padding()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -295,7 +295,8 @@ struct PreviewPane: View {
                     panel(L("Original"), model.originalPreview.map { [$0] } ?? [])
                 }
                 if mode != .original {
-                    panel(L("Result"), model.processedPreview?.images ?? [])
+                    panel(L("Result"), model.processedPreview?.images ?? [],
+                          spans: resultSpans)
                 }
             }
             .padding()
@@ -303,12 +304,26 @@ struct PreviewPane: View {
         }
     }
 
-    private func panel(_ title: String, _ images: [CGImage]) -> some View {
+    /// Which horizontal part of the original page each result image comes from, so that a split
+    /// spread zooms to the same spot in the original and in both halves.
+    private var resultSpans: [ZoomSpan] {
+        guard let r = model.processedPreview else { return [] }
+        var spans = Array(repeating: ZoomSpan.whole, count: r.images.count)
+        if r.wasSplit, r.images.count >= 2 {
+            let rtl = model.settings.readingDirection == .rtl
+            spans[r.images.count - 2] = rtl ? .rightHalf : .leftHalf
+            spans[r.images.count - 1] = rtl ? .leftHalf : .rightHalf
+        }
+        return spans
+    }
+
+    private func panel(_ title: String, _ images: [CGImage], spans: [ZoomSpan] = []) -> some View {
         VStack(spacing: 6) {
             Text(title).font(.caption).foregroundStyle(.secondary)
             HStack(spacing: 6) {
                 ForEach(images.indices, id: \.self) { i in
-                    ZoomableImage(image: images[i], zoom: $zoom, focus: $focus)
+                    ZoomableImage(image: images[i], zoom: $zoom, focus: $focus,
+                                  span: i < spans.count ? spans[i] : .whole)
                         .aspectRatio(CGFloat(images[i].width) / CGFloat(max(images[i].height, 1)),
                                      contentMode: .fit)
                         .background(Color.white)
@@ -327,6 +342,7 @@ struct DevicePreview: View {
     let settings: ProcessingSettings
     @Binding var zoom: CGFloat
     @Binding var focus: UnitPoint
+    var spans: [ZoomSpan] = []
 
     private var preset: DevicePreset { DevicePreset.preset(id: settings.presetID) }
 
@@ -334,7 +350,7 @@ struct DevicePreview: View {
         VStack(spacing: 8) {
             HStack(spacing: 24) {
                 ForEach(images.indices, id: \.self) { i in
-                    screen(images[i])
+                    screen(images[i], span: i < spans.count ? spans[i] : .whole)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -345,7 +361,7 @@ struct DevicePreview: View {
         }
     }
 
-    private func screen(_ img: CGImage) -> some View {
+    private func screen(_ img: CGImage, span: ZoomSpan) -> some View {
         let w = CGFloat(settings.targetWidth), h = CGFloat(settings.targetHeight)
         return ZStack {
             Color(white: 0.96)
@@ -355,7 +371,7 @@ struct DevicePreview: View {
                 .aspectRatio(contentMode: .fit)
                 .saturation(preset.isColorScreen ? 1 : 0)
         }
-        .zoomable(zoom: $zoom, focus: $focus)
+        .zoomable(zoom: $zoom, focus: $focus, span: span)
         .aspectRatio(w / h, contentMode: .fit)
         .clipped()
         .padding(EdgeInsets(top: 18, leading: 14, bottom: 30, trailing: 14))
@@ -1170,7 +1186,8 @@ struct ZoomControl: View {
             Button { zoom = 1; focus = .center } label: {
                 Text(zoom <= 1.01 ? L("Whole page") : String(format: "%.0f%%", Double(zoom) * 100))
                     .monospacedDigit()
-                    .frame(minWidth: 44)
+                    .lineLimit(1)
+                    .frame(width: 92)
             }
             .buttonStyle(.borderless)
             .keyboardShortcut("0", modifiers: .command)
@@ -1184,30 +1201,50 @@ struct ZoomControl: View {
     }
 }
 
+/// The horizontal part of the shared page that one image shows: the whole page, or one half of
+/// a spread that was split into two pages.
+struct ZoomSpan: Equatable {
+    var x0: CGFloat
+    var width: CGFloat
+    static let whole = ZoomSpan(x0: 0, width: 1)
+    static let leftHalf = ZoomSpan(x0: 0, width: 0.5)
+    static let rightHalf = ZoomSpan(x0: 0.5, width: 0.5)
+}
+
 struct ZoomableImage: View {
     let image: CGImage
     @Binding var zoom: CGFloat
     @Binding var focus: UnitPoint
+    var span: ZoomSpan = .whole
 
     var body: some View {
         Image(decorative: image, scale: 1)
             .resizable()
             .interpolation(zoom >= 3 ? .none : .high)
-            .zoomable(zoom: $zoom, focus: $focus)
+            .zoomable(zoom: $zoom, focus: $focus, span: span)
     }
 }
 
 private struct Zoomable: ViewModifier {
     @Binding var zoom: CGFloat
     @Binding var focus: UnitPoint
+    var span: ZoomSpan
     @State private var dragStart: UnitPoint?
     @State private var pinchStart: CGFloat?
+    @State private var hovering = false
+    @State private var size: CGSize = .zero
+    @State private var monitor: Any?
+
+    /// The shared focus point in this image's own coordinates.
+    private var localFocus: UnitPoint {
+        UnitPoint(x: clamp((focus.x - span.x0) / span.width), y: focus.y)
+    }
 
     func body(content: Content) -> some View {
         GeometryReader { geo in
             content
                 .frame(width: geo.size.width, height: geo.size.height)
-                .scaleEffect(zoom, anchor: focus)
+                .scaleEffect(zoom, anchor: localFocus)
                 .frame(width: geo.size.width, height: geo.size.height)
                 .clipped()
                 .contentShape(Rectangle())
@@ -1217,24 +1254,33 @@ private struct Zoomable: ViewModifier {
                     if zoom > 1.01 {
                         zoom = 1; focus = .center
                     } else {
-                        focus = UnitPoint(x: clamp(t.location.x / max(geo.size.width, 1)),
+                        let lx = clamp(t.location.x / max(geo.size.width, 1))
+                        focus = UnitPoint(x: span.x0 + lx * span.width,
                                           y: clamp(t.location.y / max(geo.size.height, 1)))
                         zoom = 3
                     }
                 })
+                .onHover { hovering = $0 }
+                .onAppear { size = geo.size; installScrollMonitor() }
+                .onChange(of: geo.size) { size = $0 }
+                .onDisappear { removeScrollMonitor() }
         }
+    }
+
+    /// Moves the shared focus by a distance in this view's points.
+    private func pan(from start: UnitPoint, dx: CGFloat, dy: CGFloat, in size: CGSize) {
+        // With scaleEffect(anchor:), moving the anchor by d moves the content by d·(zoom−1).
+        let k = max(zoom - 1, 0.0001)
+        focus = UnitPoint(x: clamp(start.x - dx / (max(size.width, 1) * k) * span.width),
+                          y: clamp(start.y - dy / (max(size.height, 1) * k)))
     }
 
     private func drag(in size: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 2)
             .onChanged { v in
                 guard zoom > 1.01 else { return }
-                let start = dragStart ?? focus
                 if dragStart == nil { dragStart = focus }
-                // With scaleEffect(anchor:), moving the anchor by d moves the content by d·(zoom−1).
-                let k = zoom - 1
-                focus = UnitPoint(x: clamp(start.x - v.translation.width / (size.width * k)),
-                                  y: clamp(start.y - v.translation.height / (size.height * k)))
+                pan(from: dragStart ?? focus, dx: v.translation.width, dy: v.translation.height, in: size)
             }
             .onEnded { _ in dragStart = nil }
     }
@@ -1249,11 +1295,28 @@ private struct Zoomable: ViewModifier {
             .onEnded { _ in pinchStart = nil }
     }
 
+    /// Trackpad and mouse-wheel scrolling pan the zoomed page (SwiftUI on macOS 13 has no scroll
+    /// gesture, so this listens to the window's scroll events while the pointer is over the image).
+    private func installScrollMonitor() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+            guard hovering, zoom > 1.01 else { return event }
+            let scale: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 10
+            pan(from: focus, dx: event.scrollingDeltaX * scale, dy: event.scrollingDeltaY * scale, in: size)
+            return nil
+        }
+    }
+
+    private func removeScrollMonitor() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+    }
+
     private func clamp(_ v: CGFloat) -> CGFloat { min(max(v, 0), 1) }
 }
 
 extension View {
-    func zoomable(zoom: Binding<CGFloat>, focus: Binding<UnitPoint>) -> some View {
-        modifier(Zoomable(zoom: zoom, focus: focus))
+    func zoomable(zoom: Binding<CGFloat>, focus: Binding<UnitPoint>, span: ZoomSpan = .whole) -> some View {
+        modifier(Zoomable(zoom: zoom, focus: focus, span: span))
     }
 }
