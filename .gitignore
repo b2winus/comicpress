@@ -1,0 +1,9 @@
+# Build output
+dist/
+.build/
+*.xcodeproj/xcuserdata/
+# Local test files and upload leftovers
+test-out/
+.src-upload.zip
+.mac-src.zip
+.DS_Store

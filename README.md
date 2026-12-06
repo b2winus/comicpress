@@ -1,0 +1,102 @@
+# ComicPress
+
+스캔한 만화나 전자책 만화를 e잉크 리더에서 읽기 좋게 자동 보정해 주는 macOS 앱입니다.
+
+## 할 수 있는 일
+
+| 단계 | 내용 |
+|---|---|
+| 가져오기 | PDF, EPUB, CBZ/ZIP, CBR/RAR, CB7/7Z, JPG·PNG·WebP·HEIC·TIFF, 이미지 폴더 (끌어다 놓기 또는 ⌘O). 여러 권을 한 번에 넣을 수 있어요 |
+| 일괄 변환 | 여러 권을 대기열에 넣고 동시에(1~4권) 변환합니다. 권마다 진행 상황이 목록에 보입니다 |
+| 메타데이터 | 제목, 시리즈, 권 번호, 글, 그림, 출판사, 연도, 언어, 장르, 줄거리. 파일 이름과 기존 ComicInfo.xml / EPUB / PDF 정보에서 자동으로 채우고, 변환 중에도 고칠 수 있습니다. 여러 권을 선택해 공통 항목을 한 번에 넣거나 목록 순서대로 권 번호를 매길 수 있어요 |
+| 앱 언어 | English, 한국어, 日本語, 简体中文, Français, Español (옵션 → 앱 → 언어, 또는 ⌘,) |
+| 기울기 펴기 | 칸 테두리와 글줄의 가로·세로 투영으로 ±5° 안의 기울기를 0.05° 단위로 찾아 바로 세웁니다 |
+| 테두리 자르기 | 흰 여백, 스캐너의 검은 테두리, 제본 그림자처럼 균일한 가장자리를 잘라내고 원하는 만큼 여백을 다시 붙입니다 |
+| 화이트밸런스 | 종이 색(가장 밝은 5% 픽셀)을 찾아 누런기·푸른기를 중성 흰색으로 맞춥니다 |
+| 자동 레벨 | 잉크는 진한 검정, 종이는 흰색이 되도록 맞추고, 중간톤 감마로 스크린톤을 e잉크에 맞게 진하게 합니다 |
+| 조명 균일화 | 스캔할 때 생긴 그림자(제본 쪽, 모서리)를 종이 밝기 추정으로 나눠 평평한 흰색으로 만듭니다 |
+| 권 전체 톤 맞추기 | 권에서 12쪽을 골라 종이색·검정·흰색 기준의 중앙값을 구하고, 튀는 페이지를 그 기준에 맞춥니다 |
+| 대비 · 선명도 | 대비(contrast)와 선명도(clarity, 큰 반경 로컬 대비) 슬라이더 |
+| 온라인 정보 | AniList(시리즈 정보), MangaDex(권별 표지, 한국어 제목), Google Books(출간본 정보)에서 메타데이터와 표지를 가져옵니다. 버튼을 눌렀을 때만 검색어가 전송되고, API 키가 필요 없습니다 |
+| 흑백 자동 감지 | 컬러가 없는 페이지는 그레이스케일로 저장해 파일이 작아집니다 |
+| 양면 분할 | 가로로 긴 펼침 페이지를 두 쪽으로 나눕니다 (오른쪽→왼쪽 / 왼쪽→오른쪽) |
+| 리사이즈 | 기기 프리셋 해상도에 맞춰 Lanczos로 줄이고 살짝 선명하게 합니다 |
+| 내보내기 | CBZ(ComicInfo.xml 포함), EPUB 3 고정 레이아웃, PDF(JPEG 그대로 포함), JPG 폴더 |
+
+### 기기 프리셋
+Supernote Manta / A5 X / Nomad, Kindle Paperwhite 10·11·12세대 / Colorsoft / Oasis / Scribe,
+Kobo Clara / Libra / Sage / Elipsa, BOOX Palma / Page / Note Air, Xteink X4,
+iPad 11"/13", 화면 비율(3:4, 2:3, 3:5, 9:16, A4), 직접 입력.
+
+### Kindle에서 전체 화면으로 보기
+Kindle은 USB로 넣은 EPUB·CBZ를 열지 못하고, PDF는 자체 여백을 붙여 보여 줍니다.
+**형식 → Kindle** 을 고르면 ComicPress가 Kindle 고정 레이아웃 AZW3(KF8)를 직접 만들어 여백 없이 전체 화면으로 보입니다.
+다른 앱이 필요 없고 앱스토어판에서도 됩니다. 만든 .azw3 파일은 USB로 Kindle의 `documents` 폴더에 넣습니다.
+개인용 빌드에는 예비로 **MOBI** 형식도 있습니다. Amazon의 무료 앱 [Kindle Previewer 3](https://www.amazon.com/Kindle-Previewer/b?node=21381691011) 안의 kindlegen으로 만듭니다.
+
+### 0.7에서 추가된 것
+- **펼침면(두 쪽 그림)**: 고급 설정 → 페이지에서 '두 쪽으로 나누기 / 돌려서 화면 가득 / 돌린 한 장 + 나눈 두 쪽 / 그대로' 선택 (`--spreads split|rotate|both|keep`)
+- **여백 자르기를 권 전체에 고르게**: 여백이 큰 쪽만 크게 확대되지 않도록 권의 일반적인 여백까지만 자릅니다
+- **Kindle 시리즈 정렬**: Kindle은 USB로 넣은 책을 시리즈로 묶지 않아서, 제목을 "시리즈 01"로 시작하게 해 서재에서 순서대로 보이게 합니다 (`--no-sort-title`로 끄기)
+- **Kobo (KEPUB)** 형식과 Kobo·BOOX 기종 추가
+- **기기에서 보기**: 미리보기에서 고른 기기 화면 비율과 e-ink 회색으로 결과를 확인
+
+### 파일 용량
+- **옵션 → 파일 용량 → 이미지 화질**: 최고 화질 / 균형(기본) / 작은 파일 / 가장 작은 파일 / JPEG 품질 직접 지정
+- **회색 단계 16**: 흑백 페이지를 e-ink 화면이 표시하는 16단계로 줄여 용량을 줄입니다
+- **권당 용량 제한**: 켜면 정한 MB를 넘지 않도록 페이지별로 화질을 자동으로 낮춥니다
+- 미리보기 아래에 이 페이지 용량과 권 전체 예상 용량이, 변환 중에는 권별 예상 용량이, 끝나면 실제 용량이 보입니다
+- 명령줄: `--size best|balanced|small|smallest`, `--quality 0.8`, `--gray-levels 16`, `--max-mb 100`
+맞춤 방식은 **화면 꽉 채우기** 가 기본이며, 페이지 비율이 화면과 다르면 가장자리를 최대 8%까지 잘라 맞춥니다.
+
+### 기기별 추천 형식
+- **Supernote**: PDF 또는 EPUB (Supernote는 CBZ를 읽지 못합니다)
+- **Kindle**: Kindle 형식(AZW3). PDF도 되지만 Kindle이 여백을 붙입니다
+- **Kobo / BOOX**: CBZ
+- **Xteink X4**: EPUB (흑백, 작은 해상도)
+
+## 앱스토어
+
+앱스토어에 올릴 수 있도록 만들었습니다: 샌드박스 권한(사용자가 고른 파일만 읽기/쓰기)으로 서명하고, 비공개 API를 쓰지 않으며,
+CBZ/ZIP/EPUB 압축은 앱 안의 코드로 풉니다. 실제 등록 절차는 [docs/APP_STORE.md](docs/APP_STORE.md)를 보세요.
+
+## 빌드
+
+Xcode 또는 Command Line Tools(Swift 5.9 이상)가 필요합니다. macOS 13 이상에서 동작합니다.
+
+```bash
+./build.sh
+open dist/ComicPress.app
+```
+
+처음 열 때 "확인되지 않은 개발자" 경고가 나오면 Finder에서 앱을 우클릭 → 열기를 선택하세요.
+
+## 명령줄 모드
+
+```bash
+dist/ComicPress.app/Contents/MacOS/ComicPress --convert 원피스01.cbz 스캔폴더/ --out ~/Desktop/out \
+    --preset sn-manta --format pdf
+dist/ComicPress.app/Contents/MacOS/ComicPress --convert --list-presets
+```
+옵션: `--ltr`, `--color`, `--gray`, `--no-deskew`, `--no-crop`, `--no-split`, `--format cbz|epub|pdf|folder`,
+`--naming title|seriesVolume|original`, `--series`, `--volume`, `--writer`, `--title`, `--lang ko`
+
+명령줄 모드는 `SANDBOX=0 ./build.sh` 로 빌드한 앱에서 쓰세요 (샌드박스 앱은 터미널에서 임의 경로를 읽을 수 없습니다).
+
+## 구조
+
+```
+Sources/ComicPress/
+  EntryPoint.swift      앱 시작, 명령줄 모드
+  AppModel.swift        상태, 미리보기, 내보내기 작업
+  Views.swift           SwiftUI 화면 (목록, 미리보기, 설정)
+  Settings.swift        기기 프리셋, 옵션
+  Importer.swift        PDF/EPUB/압축/이미지 가져오기
+  ZipReader.swift       내장 ZIP 해제 (샌드박스용)
+  Metadata.swift        메타데이터 모델, 파일 이름 분석, 기존 정보 읽기
+  L10n.swift            6개 언어 번역
+  ImageProcessor.swift  보정 파이프라인 (Core Image)
+  Writers.swift         CBZ/EPUB/PDF/폴더 쓰기
+  Exporter.swift        병렬 변환
+```
+외부 라이브러리 없이 Apple 프레임워크(SwiftUI, Core Image, PDFKit, ImageIO)만 사용합니다.

@@ -1,0 +1,65 @@
+# Builds ComicPress on every push to main. When the version in Resources/Info.plist
+# has no release yet, it publishes one (tag v<version>) with the app zip attached.
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version
+        id: version
+        run: |
+          v=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Resources/Info.plist)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Build (personal flavour, ad-hoc signed)
+        run: ./build.sh
+
+      - name: Build (App Store flavour, check only)
+        run: |
+          mv dist/ComicPress.zip /tmp/ComicPress.zip
+          APPSTORE=1 ./build.sh
+          mv /tmp/ComicPress.zip dist/ComicPress.zip
+
+      - name: Smoke test
+        run: |
+          mkdir -p /tmp/in /tmp/out
+          python3 - <<'PY'
+          import struct, zlib
+          def png(path, w, h, v):
+              raw = b''.join(b'\x00' + bytes([v]) * w for _ in range(h))
+              def chunk(t, d): return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+              open(path, 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 0, 0, 0, 0))
+                                     + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
+          for i in range(4): png(f'/tmp/in/{i:03}.png', 600, 900, 200 + i * 10)
+          PY
+          # The sandboxed app cannot read /tmp from the command line, so test an unsandboxed build.
+          SANDBOX=0 ./build.sh >/dev/null
+          for f in kindle epub kepub pdf cbz; do
+            dist/ComicPress.app/Contents/MacOS/ComicPress --convert /tmp/in --out /tmp/out --format $f --preset kindle-pw12
+          done
+          ls -la /tmp/out
+          test "$(ls /tmp/out | wc -l)" -ge 5
+          ./build.sh >/dev/null
+
+      - name: Publish release if this version is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "Release v$VERSION already exists; nothing to publish."
+          else
+            gh release create "v$VERSION" dist/ComicPress.zip \
+              --title "ComicPress $VERSION" --generate-notes
+          fi
