@@ -204,6 +204,8 @@ final class ThumbnailCache {
 struct PreviewPane: View {
     @EnvironmentObject var model: AppModel
     @State private var mode: Mode = .sideBySide
+    @State private var zoom: CGFloat = 1
+    @State private var focus: UnitPoint = .center
 
     enum Mode: String, CaseIterable, Identifiable {
         case original, processed, sideBySide, device
@@ -228,6 +230,7 @@ struct PreviewPane: View {
                 .labelsHidden()
                 .frame(width: 380)
                 Spacer()
+                ZoomControl(zoom: $zoom, focus: $focus)
                 if model.isPreviewLoading { ProgressView().controlSize(.small) }
                 if model.primaryBook != nil {
                     Text("\(model.pageIndex + 1) / \(model.previewPages.count)")
@@ -282,7 +285,8 @@ struct PreviewPane: View {
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if mode == .device {
-            DevicePreview(images: model.processedPreview?.images ?? [], settings: model.settings)
+            DevicePreview(images: model.processedPreview?.images ?? [], settings: model.settings,
+                          zoom: $zoom, focus: $focus)
                 .padding()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -304,10 +308,9 @@ struct PreviewPane: View {
             Text(title).font(.caption).foregroundStyle(.secondary)
             HStack(spacing: 6) {
                 ForEach(images.indices, id: \.self) { i in
-                    Image(decorative: images[i], scale: 1)
-                        .resizable()
-                        .interpolation(.high)
-                        .aspectRatio(contentMode: .fit)
+                    ZoomableImage(image: images[i], zoom: $zoom, focus: $focus)
+                        .aspectRatio(CGFloat(images[i].width) / CGFloat(max(images[i].height, 1)),
+                                     contentMode: .fit)
                         .background(Color.white)
                         .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
                 }
@@ -322,6 +325,8 @@ struct PreviewPane: View {
 struct DevicePreview: View {
     let images: [CGImage]
     let settings: ProcessingSettings
+    @Binding var zoom: CGFloat
+    @Binding var focus: UnitPoint
 
     private var preset: DevicePreset { DevicePreset.preset(id: settings.presetID) }
 
@@ -346,10 +351,11 @@ struct DevicePreview: View {
             Color(white: 0.96)
             Image(decorative: img, scale: 1)
                 .resizable()
-                .interpolation(.high)
+                .interpolation(zoom >= 3 ? .none : .high)
                 .aspectRatio(contentMode: .fit)
                 .saturation(preset.isColorScreen ? 1 : 0)
         }
+        .zoomable(zoom: $zoom, focus: $focus)
         .aspectRatio(w / h, contentMode: .fit)
         .clipped()
         .padding(EdgeInsets(top: 18, leading: 14, bottom: 30, trailing: 14))
@@ -1137,4 +1143,117 @@ struct PreferencesView: View {
 
 func formatBytes(_ bytes: Int64) -> String {
     ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+}
+
+// MARK: - Zoom
+
+/// Zoom slider for the preview. All panels share one zoom level and one focus point, so the
+/// original and the result show the same part of the page side by side.
+struct ZoomControl: View {
+    @Binding var zoom: CGFloat
+    @Binding var focus: UnitPoint
+    static let range: ClosedRange<CGFloat> = 1...8
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button { set(zoom / 1.5) } label: { Image(systemName: "minus.magnifyingglass") }
+                .buttonStyle(.borderless)
+                .keyboardShortcut("-", modifiers: .command)
+                .help(L("Zoom out (⌘−)"))
+            Slider(value: $zoom, in: Self.range)
+                .frame(width: 120)
+                .help(L("Zoom in to check details. Drag the page to move around."))
+            Button { set(zoom * 1.5) } label: { Image(systemName: "plus.magnifyingglass") }
+                .buttonStyle(.borderless)
+                .keyboardShortcut("=", modifiers: .command)
+                .help(L("Zoom in (⌘+)"))
+            Button { zoom = 1; focus = .center } label: {
+                Text(zoom <= 1.01 ? L("Whole page") : String(format: "%.0f%%", Double(zoom) * 100))
+                    .monospacedDigit()
+                    .frame(minWidth: 44)
+            }
+            .buttonStyle(.borderless)
+            .keyboardShortcut("0", modifiers: .command)
+            .help(L("Back to whole page (⌘0)"))
+        }
+        .onChange(of: zoom) { z in if z <= 1.01 { focus = .center } }
+    }
+
+    private func set(_ z: CGFloat) {
+        zoom = min(max(z, Self.range.lowerBound), Self.range.upperBound)
+    }
+}
+
+struct ZoomableImage: View {
+    let image: CGImage
+    @Binding var zoom: CGFloat
+    @Binding var focus: UnitPoint
+
+    var body: some View {
+        Image(decorative: image, scale: 1)
+            .resizable()
+            .interpolation(zoom >= 3 ? .none : .high)
+            .zoomable(zoom: $zoom, focus: $focus)
+    }
+}
+
+private struct Zoomable: ViewModifier {
+    @Binding var zoom: CGFloat
+    @Binding var focus: UnitPoint
+    @State private var dragStart: UnitPoint?
+    @State private var pinchStart: CGFloat?
+
+    func body(content: Content) -> some View {
+        GeometryReader { geo in
+            content
+                .frame(width: geo.size.width, height: geo.size.height)
+                .scaleEffect(zoom, anchor: focus)
+                .frame(width: geo.size.width, height: geo.size.height)
+                .clipped()
+                .contentShape(Rectangle())
+                .gesture(drag(in: geo.size))
+                .simultaneousGesture(pinch)
+                .simultaneousGesture(SpatialTapGesture(count: 2).onEnded { t in
+                    if zoom > 1.01 {
+                        zoom = 1; focus = .center
+                    } else {
+                        focus = UnitPoint(x: clamp(t.location.x / max(geo.size.width, 1)),
+                                          y: clamp(t.location.y / max(geo.size.height, 1)))
+                        zoom = 3
+                    }
+                })
+        }
+    }
+
+    private func drag(in size: CGSize) -> some Gesture {
+        DragGesture(minimumDistance: 2)
+            .onChanged { v in
+                guard zoom > 1.01 else { return }
+                let start = dragStart ?? focus
+                if dragStart == nil { dragStart = focus }
+                // With scaleEffect(anchor:), moving the anchor by d moves the content by d·(zoom−1).
+                let k = zoom - 1
+                focus = UnitPoint(x: clamp(start.x - v.translation.width / (size.width * k)),
+                                  y: clamp(start.y - v.translation.height / (size.height * k)))
+            }
+            .onEnded { _ in dragStart = nil }
+    }
+
+    private var pinch: some Gesture {
+        MagnificationGesture()
+            .onChanged { m in
+                let start = pinchStart ?? zoom
+                if pinchStart == nil { pinchStart = zoom }
+                zoom = min(max(start * m, ZoomControl.range.lowerBound), ZoomControl.range.upperBound)
+            }
+            .onEnded { _ in pinchStart = nil }
+    }
+
+    private func clamp(_ v: CGFloat) -> CGFloat { min(max(v, 0), 1) }
+}
+
+extension View {
+    func zoomable(zoom: Binding<CGFloat>, focus: Binding<UnitPoint>) -> some View {
+        modifier(Zoomable(zoom: zoom, focus: focus))
+    }
 }
