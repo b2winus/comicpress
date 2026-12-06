@@ -48,8 +48,25 @@ jobs:
           for f in kindle epub kepub pdf cbz; do
             dist/ComicPress.app/Contents/MacOS/ComicPress --convert /tmp/in --out /tmp/out --format $f --preset kindle-pw12
           done
+          # Xteink: XTC with pages cut into strips (4 pages → overview + strips each)
+          dist/ComicPress.app/Contents/MacOS/ComicPress --convert /tmp/in --out /tmp/out --format xtc --preset xteink-x4
           ls -la /tmp/out
-          test "$(ls /tmp/out | wc -l)" -ge 5
+          test "$(ls /tmp/out | wc -l)" -ge 6
+          python3 - <<'PY'
+          import glob, struct
+          f = glob.glob('/tmp/out/*.xtc')[0]; d = open(f, 'rb').read()
+          mark, ver, n = struct.unpack_from('<IHH', d, 0)
+          assert mark == 0x00435458 and ver == 0x0100, hex(mark)
+          meta, index, data = struct.unpack_from('<QQQ', d, 0x10)
+          assert index == 56 + 256 and data == index + 16 * n, (index, data, n)
+          for i in range(n):
+              off, size, w, h = struct.unpack_from('<QIHH', d, index + 16 * i)
+              m, pw, ph, mode, comp, ds = struct.unpack_from('<IHHBBI', d, off)
+              assert m == 0x00475458 and (pw, ph) == (w, h) == (480, 800) and ds == 60 * 800 and size == 22 + ds
+          assert off + size == len(d)
+          print('XTC ok:', n, 'pages')
+          assert n > 4, 'pages were not cut into strips'
+          PY
           ./build.sh >/dev/null
 
       - name: Publish release if this version is new
