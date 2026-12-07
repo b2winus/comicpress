@@ -89,8 +89,14 @@ enum PanelSplitter {
         if count <= 1 || area < 0.45 * W * H {
             // No clear panels: overlapping 2×2 grid.
             let cw = W * 0.54, ch = H * 0.54
-            let cols = rtl ? [(W - cw, W), (0, cw)] : [(0, cw), (W - cw, W)]
-            return [(0, ch), (H - ch, H)].flatMap { y in cols.map { Rect(x0: $0.0, y0: y.0, x1: $0.1, y1: y.1) } }
+            let right: (Double, Double) = (W - cw, W), left: (Double, Double) = (0, cw)
+            let cols: [(Double, Double)] = rtl ? [right, left] : [left, right]
+            let rows: [(Double, Double)] = [(0, ch), (H - ch, H)]
+            var grid: [Rect] = []
+            for r in rows {
+                for c in cols { grid.append(Rect(x0: c.0, y0: r.0, x1: c.1, y1: r.1)) }
+            }
+            return grid
         }
         let padX = W * 0.012, padY = H * 0.012
         var out: [Rect] = []
