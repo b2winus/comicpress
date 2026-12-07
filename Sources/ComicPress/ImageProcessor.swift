@@ -160,7 +160,7 @@ struct ProcessResult {
         parts.append(isGrayscale ? L("Grayscale") : L("Color"))
         if wasRotated { parts.append(L("Spread rotated")) }
         if wasSplit { parts.append(L("Spread split into 2 pages")) }
-        if stripCount > 0 { parts.append(L("Cut into %d strips for the small screen", stripCount)) }
+        if stripCount > 0 { parts.append(L("Split into %d screens for the small screen", stripCount)) }
         if let first = images.first { parts.append("\(first.width)×\(first.height)") }
         return parts.joined(separator: " · ")
     }
@@ -316,32 +316,46 @@ enum ImageProcessor {
             pages = out
         }
 
-        // 6b. Small screens (Xteink X4): cut each upright page into overlapping strips across the
-        // full page width, each turned sideways so it fills the screen. Text ends up about 1.7×
-        // larger than on a whole page. The reader turns the device to read them.
-        var wholePage = Set<Int>()   // overview pages: shown whole, never trimmed to fill
+        // 6b. Small screens (Xteink X4): read upright, panel by panel. Each page is cut into its
+        // panels in reading order (wide panels in two overlapping halves), and short pieces are
+        // stacked on one screen, so text shows about twice as big as on the whole page.
+        var wholePage = Set<Int>()   // pieces and overviews: shown whole, never trimmed to fill
         if settings.smallScreenStrips && settings.isSmallScreen && !isCover {
-            let tw = CGFloat(settings.targetWidth), th = CGFloat(settings.targetHeight)
-            let screenAspect = min(tw, th) / max(tw, th)          // 0.6 on 480×800
+            let sw = Double(min(settings.targetWidth, settings.targetHeight))
+            let sh = Double(max(settings.targetWidth, settings.targetHeight))
+            let white = CIImage(color: .white)
             var out: [CIImage] = []
             for p in pages {
                 let e = p.extent
-                guard e.height > e.width * 1.05 else { out.append(p); continue }  // only upright pages
-                let stripH = (e.width * screenAspect).rounded()
-                var n = Int((e.height / stripH).rounded(.up))
-                // At least ~5% overlap so no line of text is cut in two without also showing whole.
-                while n > 1 && (stripH * CGFloat(n) - e.height) / CGFloat(n - 1) < stripH * 0.05 { n += 1 }
-                guard n > 1 else { out.append(p); continue }
+                guard let sample = analysisSample(p) else { out.append(p); continue }
+                let lum = sample.luminance()
+                let pieces = PanelSplitter.pieces(lum: lum, width: sample.width, height: sample.height,
+                                                  rtl: settings.readingDirection == .rtl, screen: (sw, sh))
+                let screens = PanelSplitter.screens(pieces, pageWidth: Double(sample.width), screen: (sw, sh))
+                guard screens.count > 1 else { out.append(p); continue }
                 if settings.stripOverviewPage { wholePage.insert(out.count); out.append(p) }
-                let step = (e.height - stripH) / CGFloat(n - 1)
-                for i in 0..<n {
-                    // Core Image's origin is bottom-left: the first strip is the top of the page.
-                    let y = (e.maxY - stripH - step * CGFloat(i)).rounded()
-                    let strip = p.cropped(to: CGRect(x: e.minX, y: max(e.minY, y), width: e.width, height: stripH))
-                    // Clockwise: the top of the strip faces the right edge of the screen.
-                    out.append(strip.transformed(by: CGAffineTransform(rotationAngle: -.pi / 2)))
+                let fx = Double(e.width) / Double(sample.width), fy = Double(e.height) / Double(sample.height)
+                for scr in screens {
+                    let k = scr.scale / fx                       // screen px per page px
+                    let cw = sw / k, ch = sh / k, gap = 10 / k
+                    let crops = scr.pieces.map { r in
+                        CGRect(x: Double(e.minX) + r.x0 * fx, y: Double(e.maxY) - r.y1 * fy,
+                               width: r.w * fx, height: r.h * fy).integral.intersection(e)
+                    }
+                    let total = crops.reduce(0) { $0 + Double($1.height) } + gap * Double(crops.count - 1)
+                    var top = (ch + total) / 2
+                    var canvas = white.cropped(to: CGRect(x: 0, y: 0, width: cw, height: ch))
+                    for c in crops {
+                        let dx = (cw - Double(c.width)) / 2 - Double(c.minX)
+                        let dy = top - Double(c.maxY)
+                        canvas = p.cropped(to: c).transformed(by: CGAffineTransform(translationX: dx, y: dy))
+                            .composited(over: canvas)
+                        top -= Double(c.height) + gap
+                    }
+                    wholePage.insert(out.count)
+                    out.append(canvas.cropped(to: CGRect(x: 0, y: 0, width: cw, height: ch)))
                 }
-                result.stripCount += n
+                result.stripCount += screens.count
             }
             pages = out
         }

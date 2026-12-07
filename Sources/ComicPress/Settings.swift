@@ -276,8 +276,8 @@ struct ProcessingSettings: Codable, Equatable {
     /// Kindle cannot group sideloaded books by series, so the title starts with
     /// "Series 01" and the library sorts the volumes in order.
     var kindleSortTitle: Bool = true
-    /// Small screens (Xteink X4): cut each page into overlapping strips shown sideways,
-    /// so the text is big enough to read.
+    /// Small screens (Xteink X4): read upright panel by panel (PanelSplitter), so the text is
+    /// big enough to read.
     var smallScreenStrips: Bool = true
     /// Before the strips, also show the whole page once. (Renamed from stripOverview in 0.8.3 so
     /// the new default, off, applies: the whole page is too small to read on a 480×800 screen.)

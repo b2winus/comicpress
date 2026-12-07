@@ -572,8 +572,8 @@ struct OptionsPanel: View {
                 // Only for small screens such as the Xteink X4.
                 if model.settings.isSmallScreen {
                     VStack(alignment: .leading, spacing: 4) {
-                        Toggle(L("Read sideways in big strips"), isOn: $model.settings.smallScreenStrips)
-                        Text(L("Each page is cut into 3 overlapping strips that fill the screen sideways, so text is about 1.7× bigger. Hold the reader sideways to read."))
+                        Toggle(L("Read panel by panel"), isOn: $model.settings.smallScreenStrips)
+                        Text(L("Each page is cut into its panels in reading order and shown upright, about twice as big as the whole page. Wide panels are split in two overlapping halves."))
                             .font(.caption).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
