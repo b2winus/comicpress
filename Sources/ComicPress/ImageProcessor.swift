@@ -319,6 +319,7 @@ enum ImageProcessor {
         // 6b. Small screens (Xteink X4): cut each upright page into overlapping strips across the
         // full page width, each turned sideways so it fills the screen. Text ends up about 1.7×
         // larger than on a whole page. The reader turns the device to read them.
+        var wholePage = Set<Int>()   // overview pages: shown whole, never trimmed to fill
         if settings.smallScreenStrips && settings.isSmallScreen && !isCover {
             let tw = CGFloat(settings.targetWidth), th = CGFloat(settings.targetHeight)
             let screenAspect = min(tw, th) / max(tw, th)          // 0.6 on 480×800
@@ -331,7 +332,7 @@ enum ImageProcessor {
                 // At least ~5% overlap so no line of text is cut in two without also showing whole.
                 while n > 1 && (stripH * CGFloat(n) - e.height) / CGFloat(n - 1) < stripH * 0.05 { n += 1 }
                 guard n > 1 else { out.append(p); continue }
-                if settings.stripOverview { out.append(p) }
+                if settings.stripOverview { wholePage.insert(out.count); out.append(p) }
                 let step = (e.height - stripH) / CGFloat(n - 1)
                 for i in 0..<n {
                     // Core Image's origin is bottom-left: the first strip is the top of the page.
@@ -346,7 +347,11 @@ enum ImageProcessor {
         }
 
         // 7. Resize for the target screen and render
-        result.images = pages.compactMap { finalize($0, settings: settings, gray: gray) }
+        var whole = settings
+        if whole.fitMode == .fill { whole.fitMode = .pad }
+        result.images = pages.enumerated().compactMap { i, p in
+            finalize(p, settings: wholePage.contains(i) ? whole : settings, gray: gray)
+        }
         if result.images.isEmpty { result.images = [input] }
         return result
     }
