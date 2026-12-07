@@ -621,6 +621,12 @@ struct OptionsPanel: View {
                     LabeledSlider(title: L("JPEG quality"), value: $model.settings.jpegQuality,
                                   range: 0.35...1.0, format: "%.2f")
                 }
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle(L("Enlarge small scans with AI"), isOn: $model.settings.aiUpscale)
+                    Text(L("When a page is much smaller than the screen, an AI model made for comics enlarges it so lines and letters stay crisp. Conversion takes longer."))
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
             // A plain disclosure row instead of a DisclosureGroup: inside a grouped

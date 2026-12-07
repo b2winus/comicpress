@@ -367,10 +367,17 @@ enum ImageProcessor {
     }
 
     private static func finalize(_ page: CIImage, settings: ProcessingSettings, gray: Bool) -> CGImage? {
-        let e = page.extent
+        var e = page.extent
         guard e.width >= 1, e.height >= 1 else { return nil }
         var im = page.transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY))
         let tw = Double(settings.targetWidth), th = Double(settings.targetHeight)
+        // A source much smaller than the screen: enlarge it 4× with the comic AI model first,
+        // then shrink to the screen below, instead of stretching blurry pixels.
+        if settings.aiUpscale && gray && min(tw / Double(e.width), th / Double(e.height)) > Upscaler.minimumScale,
+           let up = Upscaler.upscale(im, extent: CGRect(origin: .zero, size: e.size)) {
+            im = up
+            e = up.extent
+        }
         let fitScale = min(tw / Double(e.width), th / Double(e.height))
         let coverScale = max(tw / Double(e.width), th / Double(e.height))
         var scale = fitScale

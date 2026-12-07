@@ -57,7 +57,7 @@ struct ComicPressApp: App {
 }
 
 /// Headless mode, handy for batch jobs and testing:
-///   ComicPress --convert <files/folders…> --out <dir> [--preset sn-manta] [--format cbz|epub|kepub|pdf|kindle|mobi|xtc|folder] [--no-strips] [--overview] [--bw]
+///   ComicPress --convert <files/folders…> --out <dir> [--preset sn-manta] [--format cbz|epub|kepub|pdf|kindle|mobi|xtc|folder] [--no-strips] [--overview] [--bw] [--no-ai]
 ///                        [--ltr] [--color] [--no-deskew] [--no-crop] [--no-split]
 ///                        [--naming title|seriesVolume|original] [--title t] [--series s] [--volume n] [--writer w]
 ///                        [--lang en|ko|ja|zh|fr|es]   (language of messages)
@@ -94,6 +94,7 @@ enum CLI {
             case "--spreads": settings.spreadMode = SpreadMode(rawValue: next() ?? "") ?? settings.spreadMode
             case "--no-sort-title": settings.kindleSortTitle = false
             case "--no-strips": settings.smallScreenStrips = false
+            case "--no-ai": settings.aiUpscale = false
             case "--no-overview": settings.stripOverviewPage = false
             case "--overview": settings.stripOverviewPage = true
             case "--bw": settings.xtcGray = false

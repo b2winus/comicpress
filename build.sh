@@ -35,7 +35,7 @@ else
     echo "  · SDK: $sdk"
     if swiftc -O -parse-as-library "${FLAGS[@]+"${FLAGS[@]}"}" -sdk "$sdk" -target "$(uname -m)-apple-macos13.0" \
          -module-name ComicPress Sources/ComicPress/*.swift \
-         -framework PDFKit -framework CoreImage -framework AppKit \
+         -framework PDFKit -framework CoreImage -framework AppKit -framework CoreML \
          -o "$BIN" 2>"$LOGDIR/comicpress-swiftc.log"; then
       built=1; break
     fi
@@ -53,6 +53,15 @@ cp "$BIN" "$APP/Contents/MacOS/ComicPress"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 # 지원 언어 폴더: 메뉴와 열기/저장 창 같은 시스템 UI가 해당 언어로 표시됩니다.
 for l in en ko ja zh-Hans fr es; do mkdir -p "$APP/Contents/Resources/$l.lproj"; done
+
+# AI 확대 모델 (Real-ESRGAN animevideov3, BSD-3). Xcode 가 있으면 미리 컴파일하고,
+# 없으면 .mlpackage 를 넣어 두고 앱이 처음 쓸 때 컴파일합니다.
+if xcrun --find coremlcompiler >/dev/null 2>&1; then
+  xcrun coremlcompiler compile Resources/ComicUpscaler.mlpackage "$APP/Contents/Resources" >/dev/null
+else
+  cp -R Resources/ComicUpscaler.mlpackage "$APP/Contents/Resources/"
+fi
+cp Resources/ThirdPartyNotices.txt "$APP/Contents/Resources/ThirdPartyNotices.txt"
 
 # 앱스토어 심사용 개인정보 매니페스트 (수집하는 데이터 없음)
 cp Resources/PrivacyInfo.xcprivacy "$APP/Contents/Resources/PrivacyInfo.xcprivacy"

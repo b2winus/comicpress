@@ -12,6 +12,7 @@ let package = Package(
                 .linkedFramework("PDFKit"),
                 .linkedFramework("CoreImage"),
                 .linkedFramework("AppKit"),
+                .linkedFramework("CoreML"),
             ]
         )
     ]

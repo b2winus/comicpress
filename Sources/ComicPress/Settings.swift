@@ -265,6 +265,8 @@ struct ProcessingSettings: Codable, Equatable {
     var contrast: Double = 1.0
     var clarity: Double = 0.0
     var sharpen: Bool = true
+    /// Pages much smaller than the screen are enlarged with the comic AI model (Upscaler).
+    var aiUpscale: Bool = true
     var flattenLighting: Bool = true
     var uniformTone: Bool = true
 
@@ -347,6 +349,7 @@ struct ProcessingSettings: Codable, Equatable {
         contrast = v(.contrast, d.contrast)
         clarity = v(.clarity, d.clarity)
         sharpen = v(.sharpen, d.sharpen)
+        aiUpscale = v(.aiUpscale, d.aiUpscale)
         flattenLighting = v(.flattenLighting, d.flattenLighting)
         uniformTone = v(.uniformTone, d.uniformTone)
         colorMode = v(.colorMode, d.colorMode)
