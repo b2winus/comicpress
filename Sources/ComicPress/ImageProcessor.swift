@@ -398,6 +398,13 @@ enum ImageProcessor {
             im = im.clampedToExtent()
                 .applyingFilter("CIUnsharpMask", parameters: [kCIInputRadiusKey: 1.0, kCIInputIntensityKey: 0.35])
                 .cropped(to: outRect)
+        } else if settings.sharpen && scale > 1.02 {
+            // A source smaller than the screen is enlarged; restore some edge contrast so text
+            // doesn't look soft. The radius grows with the enlargement.
+            im = im.clampedToExtent()
+                .applyingFilter("CIUnsharpMask", parameters: [kCIInputRadiusKey: min(3.0, 1.2 * scale),
+                                                              kCIInputIntensityKey: 0.5])
+                .cropped(to: outRect)
         }
         if settings.fitMode != .fit {
             // Centre on an exact screen-sized page (negative offsets trim the overflow).

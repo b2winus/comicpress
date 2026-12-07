@@ -57,13 +57,14 @@ struct DevicePreset: Identifiable, Hashable {
         .init(id: "sn-nomad", name: "Supernote Nomad (A6 X2) / A6 X", width: 1404, height: 1872, group: .supernote),
 
         // Kindle
-        .init(id: "kindle-pw12", name: "Kindle Paperwhite 12th gen (7\")", width: 1272, height: 1696, group: .kindle),
-        .init(id: "kindle-pw11", name: "Kindle Paperwhite 11th gen (6.8\")", width: 1236, height: 1648, group: .kindle),
+        .init(id: "kindle-pw12", name: "Kindle Paperwhite 12th gen (2024, 7\")", width: 1272, height: 1696, group: .kindle),
+        .init(id: "kindle-pw11", name: "Kindle Paperwhite 11th gen (2021, 6.8\")", width: 1236, height: 1648, group: .kindle),
         .init(id: "kindle-pw10", name: "Kindle Paperwhite 10th gen / Kindle", width: 1072, height: 1448, group: .kindle),
         .init(id: "kindle-basic", name: "Kindle (2022, 2024)", width: 1072, height: 1448, group: .kindle),
-        .init(id: "kindle-colorsoft", name: "Kindle Colorsoft", width: 1264, height: 1680, group: .kindle),
+        .init(id: "kindle-colorsoft", name: "Kindle Colorsoft", width: 1272, height: 1696, group: .kindle),
         .init(id: "kindle-oasis", name: "Kindle Oasis", width: 1264, height: 1680, group: .kindle),
-        .init(id: "kindle-scribe", name: "Kindle Scribe", width: 1860, height: 2480, group: .kindle),
+        .init(id: "kindle-scribe", name: "Kindle Scribe (2022, 2024)", width: 1860, height: 2480, group: .kindle),
+        .init(id: "kindle-scribe3", name: "Kindle Scribe 3 / Scribe Colorsoft (2025)", width: 1986, height: 2648, group: .kindle),
 
         // Kobo
         .init(id: "kobo-clara", name: "Kobo Clara BW / 2E", width: 1072, height: 1448, group: .kobo),
