@@ -22,11 +22,11 @@ enum PanelSplitter {
     /// One screen: pieces stacked top to bottom, each with its own scale (screen px per sample px).
     struct Screen { var pieces: [(rect: Rect, scale: Double)]; var height: Double }
 
-    /// How big panels are shown, relative to the whole page fitted to the screen. About 2–3
-    /// screens per page: panels are joined while they still show 1.3× bigger, only panels that
-    /// would show smaller than the whole page are halved, and nothing is enlarged past 1.7×.
-    static let targetZoom = 1.3
-    static let maxZoom = 1.7
+    /// How big panels are shown, relative to the whole page fitted to the screen. About 2–4
+    /// screens per page: panels are joined while they still show 1.4× bigger, only panels that
+    /// would show smaller than the whole page are halved, and nothing is enlarged past 1.8×.
+    static let targetZoom = 1.4
+    static let maxZoom = 1.8
 
     /// Runs of `true` at least `minLen` long, as half-open ranges.
     private static func runs(_ m: [Bool], minLen: Int) -> [(Int, Int)] {
