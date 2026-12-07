@@ -336,21 +336,27 @@ enum ImageProcessor {
                 if settings.stripOverviewPage { wholePage.insert(out.count); out.append(p) }
                 let fx = Double(e.width) / Double(sample.width), fy = Double(e.height) / Double(sample.height)
                 for scr in screens {
-                    let k = scr.scale / fx                       // screen px per page px
+                    // Canvas in page pixels at the largest piece scale k (screen px per page px);
+                    // smaller-scale pieces are shrunk to fit it. finalize then enlarges by k.
+                    let k = (scr.pieces.map { $0.scale }.max() ?? 1) / fx
                     let cw = sw / k, ch = sh / k, gap = 10 / k
-                    let crops = scr.pieces.map { r in
-                        CGRect(x: Double(e.minX) + r.x0 * fx, y: Double(e.maxY) - r.y1 * fy,
-                               width: r.w * fx, height: r.h * fy).integral.intersection(e)
+                    var placed: [(CIImage, Double, Double)] = []   // image at origin, width, height
+                    for (r, sc) in scr.pieces {
+                        let c = CGRect(x: Double(e.minX) + r.x0 * fx, y: Double(e.maxY) - r.y1 * fy,
+                                       width: r.w * fx, height: r.h * fy).integral.intersection(e)
+                        let f = (sc / fx) / k
+                        let img = p.cropped(to: c)
+                            .transformed(by: CGAffineTransform(translationX: -c.minX, y: -c.minY))
+                            .transformed(by: CGAffineTransform(scaleX: f, y: f))
+                        placed.append((img, Double(c.width) * f, Double(c.height) * f))
                     }
-                    let total = crops.reduce(0) { $0 + Double($1.height) } + gap * Double(crops.count - 1)
+                    let total = placed.reduce(0) { $0 + $1.2 } + gap * Double(placed.count - 1)
                     var top = (ch + total) / 2
                     var canvas = white.cropped(to: CGRect(x: 0, y: 0, width: cw, height: ch))
-                    for c in crops {
-                        let dx = (cw - Double(c.width)) / 2 - Double(c.minX)
-                        let dy = top - Double(c.maxY)
-                        canvas = p.cropped(to: c).transformed(by: CGAffineTransform(translationX: dx, y: dy))
+                    for (img, w, h) in placed {
+                        canvas = img.transformed(by: CGAffineTransform(translationX: (cw - w) / 2, y: top - h))
                             .composited(over: canvas)
-                        top -= Double(c.height) + gap
+                        top -= h + gap
                     }
                     wholePage.insert(out.count)
                     out.append(canvas.cropped(to: CGRect(x: 0, y: 0, width: cw, height: ch)))

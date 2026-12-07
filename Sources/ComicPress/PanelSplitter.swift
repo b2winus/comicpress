@@ -19,7 +19,14 @@ enum PanelSplitter {
         var h: Double { y1 - y0 }
         func union(_ o: Rect) -> Rect { Rect(x0: min(x0, o.x0), y0: min(y0, o.y0), x1: max(x1, o.x1), y1: max(y1, o.y1)) }
     }
-    struct Screen { var pieces: [Rect]; var scale: Double }   // scale: screen px per sample px
+    /// One screen: pieces stacked top to bottom, each with its own scale (screen px per sample px).
+    struct Screen { var pieces: [(rect: Rect, scale: Double)]; var height: Double }
+
+    /// How big panels are shown, relative to the whole page fitted to the screen. About 2–3
+    /// screens per page: panels are joined while they still show 1.3× bigger, only panels that
+    /// would show smaller than the whole page are halved, and nothing is enlarged past 1.7×.
+    static let targetZoom = 1.3
+    static let maxZoom = 1.7
 
     /// Runs of `true` at least `minLen` long, as half-open ranges.
     private static func runs(_ m: [Bool], minLen: Int) -> [(Int, Int)] {
@@ -116,7 +123,7 @@ enum PanelSplitter {
             // Neighbours join while the pair still reads big enough.
             var merged: [Rect] = []
             for p in tier {
-                if let q = merged.last, zoom(q.union(p)) >= 1.75 {
+                if let q = merged.last, zoom(q.union(p)) >= targetZoom {
                     merged[merged.count - 1] = q.union(p)
                 } else {
                     merged.append(p)
@@ -125,7 +132,7 @@ enum PanelSplitter {
             for m in merged {
                 let r = Rect(x0: max(0, m.x0 - padX), y0: max(0, m.y0 - padY),
                              x1: min(W, m.x1 + padX), y1: min(H, m.y1 + padY))
-                if zoom(r) < 1.8 && r.w > 0.45 * W {
+                if zoom(r) < targetZoom / 1.35 && r.w > 0.45 * W {
                     // Wide panel: two halves overlapping by 10%, first-read half first.
                     let half = r.w / 2 + r.w * 0.05
                     let a = Rect(x0: r.x1 - half, y0: r.y0, x1: r.x1, y1: r.y1)
@@ -139,27 +146,23 @@ enum PanelSplitter {
         return out
     }
 
-    /// Groups consecutive pieces into screens, stacked top to bottom at one scale.
+    /// Groups consecutive pieces into screens: each piece fitted to the screen (capped at
+    /// `maxZoom`), stacked top to bottom while they fit.
     static func screens(_ pieces: [Rect], pageWidth W: Double, screen: (Double, Double),
-                        maxZoom: Double = 3, gap: Double = 10) -> [Screen] {
+                        gap: Double = 10) -> [Screen] {
         let (sw, sh) = screen
         let cap = maxZoom * sw / W
-        func scale(_ r: Rect) -> Double { min(sw / r.w, sh / r.h, cap) }
         var out: [Screen] = []
-        var first: [Double] = []
         for p in pieces {
-            if var g = out.last {
-                let s = min(g.scale, scale(p))
-                let stacked = g.pieces.reduce(p.h) { $0 + $1.h }
-                if s >= 0.85 * first[first.count - 1], stacked * s + gap * Double(g.pieces.count) <= sh {
-                    g.pieces.append(p)
-                    g.scale = s
-                    out[out.count - 1] = g
-                    continue
-                }
+            let s = min(sw / p.w, sh / p.h, cap)
+            let h = p.h * s
+            if var g = out.last, g.height + gap + h <= sh {
+                g.pieces.append((p, s))
+                g.height += gap + h
+                out[out.count - 1] = g
+            } else {
+                out.append(Screen(pieces: [(p, s)], height: h))
             }
-            out.append(Screen(pieces: [p], scale: scale(p)))
-            first.append(scale(p))
         }
         return out
     }
