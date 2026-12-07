@@ -48,24 +48,31 @@ jobs:
           for f in kindle epub kepub pdf cbz; do
             dist/ComicPress.app/Contents/MacOS/ComicPress --convert /tmp/in --out /tmp/out --format $f --preset kindle-pw12
           done
-          # Xteink: XTC with pages cut into strips (4 pages → overview + strips each)
+          # Xteink: pages cut into strips; 4 greys (.xtch) by default, black and white (.xtc) with --bw
           dist/ComicPress.app/Contents/MacOS/ComicPress --convert /tmp/in --out /tmp/out --format xtc --preset xteink-x4
+          dist/ComicPress.app/Contents/MacOS/ComicPress --convert /tmp/in --out /tmp/out --format xtc --preset xteink-x4 --bw
           ls -la /tmp/out
-          test "$(ls /tmp/out | wc -l)" -ge 6
+          test "$(ls /tmp/out | wc -l)" -ge 7
           python3 - <<'PY'
           import glob, struct
-          f = glob.glob('/tmp/out/*.xtc')[0]; d = open(f, 'rb').read()
-          mark, ver, n = struct.unpack_from('<IHH', d, 0)
-          assert mark == 0x00435458 and ver == 0x0100, hex(mark)
-          meta, index, data = struct.unpack_from('<QQQ', d, 0x10)
-          assert index == 56 + 256 and data == index + 16 * n, (index, data, n)
-          for i in range(n):
-              off, size, w, h = struct.unpack_from('<QIHH', d, index + 16 * i)
-              m, pw, ph, mode, comp, ds = struct.unpack_from('<IHHBBI', d, off)
-              assert m == 0x00475458 and (pw, ph) == (w, h) == (480, 800) and ds == 60 * 800 and size == 22 + ds
-          assert off + size == len(d)
-          print('XTC ok:', n, 'pages')
-          assert n > 4, 'pages were not cut into strips'
+          for f, gray in [(glob.glob('/tmp/out/*.xtc')[0], False), (glob.glob('/tmp/out/*.xtch')[0], True)]:
+              d = open(f, 'rb').read()
+              mark, ver, n = struct.unpack_from('<IHH', d, 0)
+              assert mark == (0x48435458 if gray else 0x00435458) and ver == 0x0100, hex(mark)
+              meta, index, data = struct.unpack_from('<QQQ', d, 0x10)
+              assert index == 56 + 256 and data == index + 16 * n, (index, data, n)
+              for i in range(n):
+                  off, size, w, h = struct.unpack_from('<QIHH', d, index + 16 * i)
+                  m, pw, ph, mode, comp, ds = struct.unpack_from('<IHHBBI', d, off)
+                  want = 480 * 100 * 2 if gray else 60 * 800
+                  assert m == (0x00485458 if gray else 0x00475458), hex(m)
+                  assert (pw, ph) == (w, h) == (480, 800) and ds == want and size == 22 + ds, (pw, ph, ds)
+              assert off + size == len(d)
+              if gray:  # report whether the in-between grey codes are used (flat test pages may level to white)
+                  p1, p2 = d[off + 22:off + 22 + 48000], d[off + 22 + 48000:off + size]
+                  print('grey pixels present:', any(a != b for a, b in zip(p1, p2)))
+              print(f, 'ok:', n, 'pages')
+              assert n > 4, 'pages were not cut into strips'
           PY
           ./build.sh >/dev/null
 

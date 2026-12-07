@@ -277,8 +277,12 @@ struct ProcessingSettings: Codable, Equatable {
     /// Small screens (Xteink X4): cut each page into overlapping strips shown sideways,
     /// so the text is big enough to read.
     var smallScreenStrips: Bool = true
-    /// Before the strips, also show the whole page once.
-    var stripOverview: Bool = true
+    /// Before the strips, also show the whole page once. (Renamed from stripOverview in 0.8.3 so
+    /// the new default, off, applies: the whole page is too small to read on a 480×800 screen.)
+    var stripOverviewPage: Bool = false
+    /// Xteink: 4 grey levels (XTCH) instead of black and white (XTC). Text edges stay smooth;
+    /// page turns take a little longer.
+    var xtcGray: Bool = true
     var readingDirection: ReadingDirection = .rtl
 
     var exportFormat: ExportFormat = .cbz
@@ -307,6 +311,10 @@ struct ProcessingSettings: Codable, Equatable {
     }
 
     /// Screens this small get pages cut into readable strips (when the option is on).
+    /// File extension of the output: Xteink's grey version is .xtch.
+    var outputExtension: String? {
+        exportFormat == .xtc && xtcGray ? "xtch" : exportFormat.fileExtension
+    }
     var isSmallScreen: Bool { min(targetWidth, targetHeight) <= 600 }
 
     var targetHeight: Int {
@@ -346,7 +354,8 @@ struct ProcessingSettings: Codable, Equatable {
         spreadMode = v(.spreadMode, splitSpreads ? d.spreadMode : .keep)
         kindleSortTitle = v(.kindleSortTitle, d.kindleSortTitle)
         smallScreenStrips = v(.smallScreenStrips, d.smallScreenStrips)
-        stripOverview = v(.stripOverview, d.stripOverview)
+        stripOverviewPage = v(.stripOverviewPage, d.stripOverviewPage)
+        xtcGray = v(.xtcGray, d.xtcGray)
         readingDirection = v(.readingDirection, d.readingDirection)
         exportFormat = v(.exportFormat, d.exportFormat)
         // Both builds share one container: a Kindle choice saved by the personal build

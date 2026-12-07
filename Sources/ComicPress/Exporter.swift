@@ -57,10 +57,10 @@ enum Exporter {
         return name.isEmpty ? "Untitled" : name
     }
 
-    static func uniqueURL(base: String, format: ExportFormat, in dir: URL) -> URL {
+    static func uniqueURL(base: String, ext: String?, in dir: URL) -> URL {
         func candidate(_ n: Int) -> URL {
             let name = n == 1 ? base : "\(base) (\(n))"
-            if let ext = format.fileExtension {
+            if let ext {
                 return dir.appendingPathComponent(name).appendingPathExtension(ext)
             }
             return dir.appendingPathComponent(name, isDirectory: true)
@@ -71,14 +71,14 @@ enum Exporter {
     }
 
     static func makeWriter(_ format: ExportFormat, url: URL, rtl: Bool,
-                           size: (Int, Int) = (480, 800)) throws -> BookWriter {
+                           size: (Int, Int) = (480, 800), gray: Bool = false) throws -> BookWriter {
         switch format {
         case .cbz: return try CBZWriter(url: url, rtl: rtl)
         case .epub, .kepub: return try EPUBWriter(url: url, rtl: rtl)
         case .pdf: return try PDFWriter(url: url, rtl: rtl)
         case .kindle: return try AZW3Writer(url: url, rtl: rtl)
         case .mobi: return try EPUBWriter(url: url, rtl: rtl)  // turned into MOBI by kindlegen
-        case .xtc: return try XTCWriter(url: url, rtl: rtl, width: size.0, height: size.1)
+        case .xtc: return try XTCWriter(url: url, rtl: rtl, width: size.0, height: size.1, gray: gray)
         case .folder: return try FolderWriter(url: url)
         }
     }
@@ -117,7 +117,7 @@ enum Exporter {
                 try? fm.removeItem(at: url)
                 workURL = url
             case .folder(let dir):
-                let ext = settings.exportFormat.fileExtension.map { "." + $0 } ?? ""
+                let ext = settings.outputExtension.map { "." + $0 } ?? ""
                 workURL = dir.appendingPathComponent(".comicpress-\(UUID().uuidString)\(ext)")
             }
         }
@@ -125,7 +125,7 @@ enum Exporter {
         let pages = book.effectivePages(settings.coverMode)
         let profile = (settings.uniformTone || settings.autoCrop) ? ToneProfile.build(for: pages, settings: settings) : nil
         let writer = try makeWriter(settings.exportFormat, url: workURL, rtl: settings.readingDirection == .rtl,
-                                    size: (settings.targetWidth, settings.targetHeight))
+                                    size: (settings.targetWidth, settings.targetHeight), gray: settings.xtcGray)
         var summary = ExportSummary(url: workURL)
         let total = pages.count
         let batch = max(2, ProcessInfo.processInfo.activeProcessorCount / max(1, settings.concurrentBooks))
@@ -179,14 +179,14 @@ enum Exporter {
                     finalURL = url
                 case .folder(let dir):
                     let base = baseName(for: meta, sourceName: book.sourceName, naming: settings.fileNaming)
-                    finalURL = uniqueURL(base: base, format: .mobi, in: dir)
+                    finalURL = uniqueURL(base: base, ext: "mobi", in: dir)
                 }
                 try fm.moveItem(at: mobi, to: finalURL)
                 try? fm.removeItem(at: workURL.deletingLastPathComponent())
                 summary.url = finalURL
             } else if case .folder(let dir) = destination {
                 let base = baseName(for: meta, sourceName: book.sourceName, naming: settings.fileNaming)
-                let finalURL = uniqueURL(base: base, format: settings.exportFormat, in: dir)
+                let finalURL = uniqueURL(base: base, ext: settings.outputExtension, in: dir)
                 try fm.moveItem(at: workURL, to: finalURL)
                 summary.url = finalURL
             }

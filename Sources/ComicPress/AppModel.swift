@@ -24,7 +24,7 @@ final class AppModel: ObservableObject {
             settings.save()
             if settings.withoutExportOptions != oldValue.withoutExportOptions || settings.coverMode != oldValue.coverMode {
                 schedulePreview()
-            } else if settings.effectiveQuality != oldValue.effectiveQuality {
+            } else if settings.effectiveQuality != oldValue.effectiveQuality || settings.exportFormat != oldValue.exportFormat {
                 updateSizeEstimate()
             }
         }
@@ -270,6 +270,13 @@ final class AppModel: ObservableObject {
     func updateSizeEstimate() {
         estimateTask?.cancel()
         guard let images = processedPreview?.images, !images.isEmpty else { previewPageBytes = nil; return }
+        if settings.exportFormat == .xtc {
+            // Xteink pages are uncompressed: a fixed size per screen.
+            let w = settings.targetWidth, h = settings.targetHeight
+            let perPage = settings.xtcGray ? w * ((h + 7) / 8) * 2 : ((w + 7) / 8) * h
+            previewPageBytes = images.count * (perPage + 22 + 16)
+            return
+        }
         let q = settings.effectiveQuality
         estimateTask = Task {
             let bytes = await Task.detached(priority: .utility) {
@@ -313,7 +320,7 @@ final class AppModel: ObservableObject {
         let format = settings.exportFormat
         var jobs: [(UUID, ExportDestination)] = []
 
-        if ids.count == 1, !isBatchRunning, let ext = format.fileExtension,
+        if ids.count == 1, !isBatchRunning, let ext = settings.outputExtension,
            let book = books.first(where: { $0.id == ids[0] }) {
             let panel = NSSavePanel()
             let base = Exporter.baseName(for: book.metadata, sourceName: book.sourceName, naming: settings.fileNaming)

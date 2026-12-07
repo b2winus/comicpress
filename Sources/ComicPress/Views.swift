@@ -352,16 +352,29 @@ struct DevicePreview: View {
 
     private var preset: DevicePreset { DevicePreset.preset(id: settings.presetID) }
 
+    /// Xteink files hold already-dithered pages: show exactly those dots.
+    private var shown: [CGImage] {
+        guard settings.exportFormat == .xtc else { return images }
+        return images.map {
+            XTCWriter.simulate($0, width: settings.targetWidth, height: settings.targetHeight,
+                               gray: settings.xtcGray) ?? $0
+        }
+    }
+
     var body: some View {
+        let shown = shown
         VStack(spacing: 8) {
             HStack(spacing: 24) {
-                ForEach(images.indices, id: \.self) { i in
-                    screen(images[i], span: i < spans.count ? spans[i] : .whole)
+                ForEach(shown.indices, id: \.self) { i in
+                    screen(shown[i], span: i < spans.count ? spans[i] : .whole)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Text(preset.isColorScreen ? settings.deviceName
-                                      : L("%@ · shown in e-ink greys", settings.deviceName))
+            Text(settings.exportFormat == .xtc
+                 ? L(settings.xtcGray ? "%@ · 4 greys, as the reader shows them" : "%@ · black and white, as the reader shows them",
+                     settings.deviceName)
+                 : preset.isColorScreen ? settings.deviceName
+                                        : L("%@ · shown in e-ink greys", settings.deviceName))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -559,13 +572,13 @@ struct OptionsPanel: View {
                 // Only for small screens such as the Xteink X4.
                 if model.settings.isSmallScreen {
                     VStack(alignment: .leading, spacing: 4) {
-                        Toggle(L("Cut pages into strips big enough to read"), isOn: $model.settings.smallScreenStrips)
-                        Text(L("Each page becomes 3–4 overlapping strips shown sideways. Turn the reader to read them."))
+                        Toggle(L("Read sideways in big strips"), isOn: $model.settings.smallScreenStrips)
+                        Text(L("Each page is cut into 3 overlapping strips that fill the screen sideways, so text is about 1.7× bigger. Hold the reader sideways to read."))
                             .font(.caption).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if model.settings.smallScreenStrips {
-                        Toggle(L("Show the whole page first"), isOn: $model.settings.stripOverview)
+                        Toggle(L("Show the whole page first"), isOn: $model.settings.stripOverviewPage)
                     }
                 }
             }
@@ -583,6 +596,20 @@ struct OptionsPanel: View {
                 if model.settings.exportFormat != preset.group.recommendedFormat
                     || model.settings.exportFormat == .mobi {
                     FormatHint(format: model.settings.exportFormat)
+                }
+                if model.settings.exportFormat == .xtc {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle(L("4 grey levels (smoother, sharper text)"), isOn: $model.settings.xtcGray)
+                        Text(L(model.settings.xtcGray
+                               ? "Saved as .xtch. Page turns take a moment longer than black and white."
+                               : "Black and white only: the fastest page turns, but text edges are rougher."))
+                            .font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                } else if model.settings.isSmallScreen {
+                    Text(L("On a small reader, pictures in EPUB, CBZ or PDF are decoded by the reader on every new page, so page turns are slow. The Xteink format is ready to show and turns fastest."))
+                        .font(.caption).foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
@@ -754,7 +781,7 @@ struct FormatHint: View {
             case .pdf:
                 Text(L("Kindle shows PDFs with its own margins. For Kindle, use the Kindle format."))
             case .xtc:
-                Text(L("Xteink's own format: black-and-white pages made for the X4 screen. Copy it to the reader's SD card."))
+                Text(L("Xteink's own format: pages made ready for the X4 screen, so they turn fastest. Copy it to the reader's SD card."))
             case .kepub:
                 Text(L("EPUB for Kobo's fast comic reader. Copy it to the Kobo over USB; it keeps the .kepub.epub ending."))
             case .epub:

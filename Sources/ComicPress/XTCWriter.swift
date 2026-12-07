@@ -12,16 +12,24 @@ import ImageIO
 ///          8-byte checksum (0), then rows top to bottom, 8 pixels per byte, MSB = leftmost,
 ///          1 = white, 0 = black.
 /// Pages are dithered (Floyd–Steinberg) so grey tones survive on the 1-bit screen.
+///
+/// With `gray`, the file is XTCH instead: the same container ("XTCH") holding XTH pages with
+/// 4 grey levels. XTH data is two bit planes (high bit plane first), each scanned column by
+/// column from the right edge to the left, 8 vertical pixels per byte with the MSB on top.
+/// Pixel value = (bit1 << 1) | bit2: 0 white, 1 dark grey, 2 light grey, 3 black.
+/// (Layout as read by the CrossPoint firmware, lib/Xtc and XtcReaderActivity.)
 final class XTCWriter: BookWriter {
     private let url: URL
     private let rtl: Bool
     private let width: Int
     private let height: Int
+    private let gray: Bool
     private var pages: [Data] = []
 
-    init(url: URL, rtl: Bool, width: Int, height: Int) throws {
+    init(url: URL, rtl: Bool, width: Int, height: Int, gray: Bool = false) throws {
         self.url = url
         self.rtl = rtl
+        self.gray = gray
         self.width = max(8, min(width, 4000))
         self.height = max(8, min(height, 4000))
     }
@@ -31,7 +39,8 @@ final class XTCWriter: BookWriter {
               let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
             throw CocoaError(.fileReadCorruptFile)
         }
-        pages.append(Self.xtg(from: img, width: width, height: height))
+        pages.append(gray ? Self.xth(from: img, width: width, height: height)
+                          : Self.xtg(from: img, width: width, height: height))
     }
 
     func finish(metadata m: BookMetadata) throws {
@@ -44,7 +53,7 @@ final class XTCWriter: BookWriter {
         var out = Data()
         out.reserveCapacity(dataOffset + pages.reduce(0) { $0 + $1.count })
         // Header
-        out.appendLE(UInt32(0x0043_5458))          // "XTC\0"
+        out.appendLE(UInt32(gray ? 0x4843_5458 : 0x0043_5458))   // "XTCH" or "XTC\0"
         out.appendLE(UInt16(0x0100))               // version 1.0
         out.appendLE(UInt16(min(pages.count, Int(UInt16.max))))
         out.append(UInt8(rtl ? 1 : 0))                    // read direction: 0 LTR, 1 RTL
@@ -91,8 +100,10 @@ final class XTCWriter: BookWriter {
         return bytes
     }
 
-    /// One XTG page: the image centred on a white screen, dithered to black and white.
-    static func xtg(from img: CGImage, width w: Int, height h: Int) -> Data {
+    /// The image centred on a white w×h screen as 8-bit grey, top row first.
+    /// Near-white paper and near-black ink are snapped to pure white and black, so dithering
+    /// doesn't sprinkle dots over the background or eat into letter strokes.
+    static func render(_ img: CGImage, width w: Int, height h: Int) -> [UInt8] {
         var gray = [UInt8](repeating: 255, count: w * h)
         gray.withUnsafeMutableBytes { buf in
             guard let ctx = CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8,
@@ -105,8 +116,16 @@ final class XTCWriter: BookWriter {
             let dw = Double(img.width) * s, dh = Double(img.height) * s
             ctx.draw(img, in: CGRect(x: (Double(w) - dw) / 2, y: (Double(h) - dh) / 2, width: dw, height: dh))
         }
+        for i in gray.indices {
+            if gray[i] >= 236 { gray[i] = 255 } else if gray[i] <= 24 { gray[i] = 0 }
+        }
+        return gray
+    }
+
+    /// One XTG page: the image centred on a white screen, dithered to black and white.
+    static func xtg(from img: CGImage, width w: Int, height h: Int) -> Data {
         // CGContext memory starts at the top row, as XTG expects.
-        let bits = dither(gray, width: w, height: h)
+        let bits = dither(render(img, width: w, height: h), width: w, height: h)
         var d = Data()
         d.appendLE(UInt32(0x0047_5458))            // "XTG\0"
         d.appendLE(UInt16(w))
@@ -141,5 +160,81 @@ final class XTCWriter: BookWriter {
             for i in next.indices { next[i] = 0 }
         }
         return out
+    }
+
+    /// One XTH page: 4 grey levels, dithered, packed in two column-major bit planes.
+    static func xth(from img: CGImage, width w: Int, height h: Int) -> Data {
+        let levels = dither4(render(img, width: w, height: h), width: w, height: h)
+        let colBytes = (h + 7) / 8
+        let planeSize = w * colBytes
+        var data = [UInt8](repeating: 0, count: planeSize * 2)
+        // Grey level 0 black … 3 white  →  XTH value 3 black, 1 dark, 2 light, 0 white.
+        let code: [UInt8] = [3, 1, 2, 0]
+        for y in 0..<h {
+            let row = y * w
+            let byteInCol = y / 8
+            let bit = UInt8(0x80 >> (y % 8))
+            for x in 0..<w {
+                let v = code[Int(levels[row + x])]
+                guard v != 0 else { continue }
+                let i = (w - 1 - x) * colBytes + byteInCol
+                if v & 2 != 0 { data[i] |= bit }
+                if v & 1 != 0 { data[planeSize + i] |= bit }
+            }
+        }
+        var d = Data()
+        d.appendLE(UInt32(0x0048_5458))            // "XTH\0"
+        d.appendLE(UInt16(w))
+        d.appendLE(UInt16(h))
+        d.append(UInt8(0))
+        d.append(UInt8(0))                         // no compression
+        d.appendLE(UInt32(data.count))
+        d.append(Data(count: 8))                   // checksum (optional)
+        d.append(contentsOf: data)
+        return d
+    }
+
+    /// Floyd–Steinberg error diffusion to 4 evenly spaced grey levels (0 black … 3 white).
+    static func dither4(_ src: [UInt8], width w: Int, height h: Int) -> [UInt8] {
+        var out = [UInt8](repeating: 3, count: w * h)
+        var cur = [Int](repeating: 0, count: w + 2)
+        var next = [Int](repeating: 0, count: w + 2)
+        let step = 85 * 16
+        for y in 0..<h {
+            for x in 0..<w { cur[x + 1] += Int(src[y * w + x]) * 16 }
+            for x in 0..<w {
+                let v = cur[x + 1]
+                let level = max(0, min(3, (v + step / 2) / step))
+                out[y * w + x] = UInt8(level)
+                let err = v - level * step
+                cur[x + 2] += err * 7 / 16
+                next[x] += err * 3 / 16
+                next[x + 1] += err * 5 / 16
+                next[x + 2] += err / 16
+            }
+            swap(&cur, &next)
+            for i in next.indices { next[i] = 0 }
+        }
+        return out
+    }
+
+    /// What the reader will show: the page as dithered black and white, or 4 greys.
+    static func simulate(_ img: CGImage, width w: Int, height h: Int, gray: Bool) -> CGImage? {
+        let src = render(img, width: w, height: h)
+        var px = [UInt8](repeating: 255, count: w * h)
+        if gray {
+            let lv = dither4(src, width: w, height: h)
+            for i in px.indices { px[i] = lv[i] * 85 }
+        } else {
+            let bits = dither(src, width: w, height: h)
+            let rowBytes = (w + 7) / 8
+            for y in 0..<h {
+                for x in 0..<w where bits[y * rowBytes + x / 8] & UInt8(0x80 >> (x % 8)) == 0 { px[y * w + x] = 0 }
+            }
+        }
+        guard let provider = CGDataProvider(data: Data(px) as CFData) else { return nil }
+        return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: w,
+                       space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: 0),
+                       provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
     }
 }

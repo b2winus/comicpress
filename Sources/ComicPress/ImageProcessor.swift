@@ -332,7 +332,7 @@ enum ImageProcessor {
                 // At least ~5% overlap so no line of text is cut in two without also showing whole.
                 while n > 1 && (stripH * CGFloat(n) - e.height) / CGFloat(n - 1) < stripH * 0.05 { n += 1 }
                 guard n > 1 else { out.append(p); continue }
-                if settings.stripOverview { wholePage.insert(out.count); out.append(p) }
+                if settings.stripOverviewPage { wholePage.insert(out.count); out.append(p) }
                 let step = (e.height - stripH) / CGFloat(n - 1)
                 for i in 0..<n {
                     // Core Image's origin is bottom-left: the first strip is the top of the page.
