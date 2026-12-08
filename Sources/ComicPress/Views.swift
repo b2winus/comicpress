@@ -922,6 +922,7 @@ struct OnlineSearchSheet: View {
     @State private var error: String?
     @State private var includeCover = true
     @State private var overwrite = false
+    @State private var kakaoKey = ""
 
     private var selected: OnlineMatch? { results.first { $0.id == selection } }
 
@@ -944,6 +945,20 @@ struct OnlineSearchSheet: View {
             Text(source.note + " · " + L("Only your search words are sent."))
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            if source == .kakao {
+                HStack {
+                    SecureField(L("Kakao REST API key"), text: $kakaoKey)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit { OnlineMetadata.KakaoKey.save(kakaoKey); search() }
+                    Button(L("Save")) { OnlineMetadata.KakaoKey.save(kakaoKey); search() }
+                        .disabled(kakaoKey.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Link(L("Get a key"), destination: URL(string: "https://developers.kakao.com/console/app")!)
+                        .font(.caption)
+                }
+                Text(L("Free. Make an app in Kakao Developers and copy its REST API key. It is kept in your keychain."))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
 
             ZStack {
                 List(results, selection: $selection) { m in
@@ -983,9 +998,14 @@ struct OnlineSearchSheet: View {
             }
         }
         .padding(16)
-        .frame(width: 680, height: 640)
+        .frame(width: 680, height: source == .kakao ? 700 : 640)
         .onAppear {
             query = initialQuery
+            kakaoKey = OnlineMetadata.KakaoKey.value
+            if Locale.current.language.languageCode?.identifier == "ko" || model.settings.titleLanguage == .korean,
+               !kakaoKey.isEmpty {
+                source = .kakao
+            }
             if !query.isEmpty { search() }
         }
         .onChange(of: source) { _ in if !query.isEmpty { search() } }

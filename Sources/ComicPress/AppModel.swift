@@ -182,8 +182,19 @@ final class AppModel: ObservableObject {
     /// Applies a search result to the given volumes and, if asked, fetches each volume's cover.
     func applyOnline(_ match: OnlineMatch, to ids: [UUID], includeCover: Bool, overwrite: Bool) async {
         let lang = settings.titleLanguage
+        // Kakao lists printed volumes: each selected volume gets its own book (title, date, cover).
+        var perVolume: [UUID: OnlineMatch] = [:]
+        if match.source == .kakao {
+            onlineStatus = L("Looking up each volume…")
+            for id in ids {
+                guard let book = books.first(where: { $0.id == id }), !book.metadata.volume.isEmpty else { continue }
+                if let v = await OnlineMetadata.kakaoVolume(like: match, volume: book.metadata.volume) { perVolume[id] = v }
+            }
+            onlineStatus = nil
+        }
         for i in books.indices where ids.contains(books[i].id) {
-            books[i].metadata = OnlineMetadata.apply(match, to: books[i].metadata, titleLanguage: lang, overwrite: overwrite)
+            let m = perVolume[books[i].id] ?? match
+            books[i].metadata = OnlineMetadata.apply(m, to: books[i].metadata, titleLanguage: lang, overwrite: overwrite)
             metadataStore.set(books[i].metadata, for: books[i].id)
         }
         guard includeCover else { return }
@@ -195,12 +206,12 @@ final class AppModel: ObservableObject {
         default: locale = "ja"
         }
         onlineStatus = L("Looking for covers…")
-        let mdID = match.source == .googleBooks ? nil : await OnlineMetadata.mangaDexID(for: match)
+        let mdID = match.source.isEdition ? nil : await OnlineMetadata.mangaDexID(for: match)
         var found = 0, missing: [String] = []
         for id in ids {
             guard let book = books.first(where: { $0.id == id }) else { continue }
-            var coverURL: URL?
-            if let mdID, !book.metadata.volume.isEmpty {
+            var coverURL: URL? = perVolume[id]?.coverURL
+            if coverURL == nil, let mdID, !book.metadata.volume.isEmpty {
                 coverURL = await OnlineMetadata.volumeCover(mangaDexID: mdID, volume: book.metadata.volume, locale: locale)
             }
             // A single volume (or a book without volume number) can use the series cover.

@@ -61,7 +61,7 @@ struct ComicPressApp: App {
 ///                        [--ltr] [--color] [--no-deskew] [--no-crop] [--no-split]
 ///                        [--naming title|seriesVolume|original] [--title t] [--series s] [--volume n] [--writer w]
 ///                        [--lang en|ko|ja|zh|fr|es]   (language of messages)
-///                        [--fetch anilist|mangadex|googleBooks] [--cover-mode replace|prepend|keep]
+///                        [--fetch anilist|mangadex|kakao|googleBooks] (kakao: KAKAO_REST_API_KEY) [--cover-mode replace|prepend|keep]
 ///                        [--contrast 1.2] [--clarity 0.5] [--no-flatten] [--no-uniform]
 ///                        [--size best|balanced|small|smallest] [--quality 0.8] [--gray-levels 16] [--max-mb 100]
 enum CLI {
@@ -140,7 +140,8 @@ enum CLI {
                 let found: (BookMetadata, URL?)? = blocking {
                     let match: OnlineMatch
                     do {
-                        guard let first = try await OnlineMetadata.search(query, source: src).first else { return nil }
+                        let q = src == .kakao && !volume.isEmpty ? "\(query) \(volume)" : query
+                        guard let first = try await OnlineMetadata.search(q, source: src).first else { return nil }
                         match = first
                     } catch {
                         print("  online (\(src.label)): \(error.localizedDescription)")
@@ -148,7 +149,7 @@ enum CLI {
                     }
                     let meta = OnlineMetadata.apply(match, to: book.metadata, titleLanguage: lang, overwrite: false)
                     var cover: URL?
-                    if src != .googleBooks, !volume.isEmpty, let md = await OnlineMetadata.mangaDexID(for: match) {
+                    if !src.isEdition, !volume.isEmpty, let md = await OnlineMetadata.mangaDexID(for: match) {
                         cover = await OnlineMetadata.volumeCover(mangaDexID: md, volume: volume, locale: "ko")
                     }
                     var file: URL?

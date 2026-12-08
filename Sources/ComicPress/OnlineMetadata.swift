@@ -1,21 +1,26 @@
 import Foundation
+import Security
 
-/// Free, key-less sources for manga metadata and covers.
-/// Nothing is sent anywhere unless the user presses a search button.
+/// Online sources for manga metadata and covers. All are free; Kakao needs the user's own
+/// REST API key. Nothing is sent anywhere unless the user presses a search button.
 enum OnlineSource: String, CaseIterable, Identifiable, Codable {
-    case anilist, mangadex, googleBooks
+    case anilist, mangadex, kakao, googleBooks
     var id: String { rawValue }
     var label: String {
         switch self {
         case .anilist: return "AniList"
         case .mangadex: return "MangaDex"
+        case .kakao: return L("Kakao Books")
         case .googleBooks: return "Google Books"
         }
     }
+    /// Sources whose results are single published books (one per volume), not series.
+    var isEdition: Bool { self == .kakao || self == .googleBooks }
     var note: String {
         switch self {
         case .anilist: return L("Series info for Japanese, Korean and Chinese comics")
         case .mangadex: return L("Per-volume covers and Korean titles")
+        case .kakao: return L("Korean editions: each volume's title, publisher, date and cover")
         case .googleBooks: return L("Published editions: publisher and year")
         }
     }
@@ -49,6 +54,7 @@ struct OnlineMatch: Identifiable, Hashable {
     var coverURL: URL?
     var anilistID: Int?
     var mangadexID: String?
+    var isbn = ""
 
     func title(preferring lang: TitleLanguage) -> String {
         let order: [String]
@@ -64,9 +70,11 @@ struct OnlineMatch: Identifiable, Hashable {
 }
 
 enum OnlineError: LocalizedError {
-    case http(Int), badResponse
+    case http(Int), badResponse, kakaoKeyMissing, kakaoKeyRejected
     var errorDescription: String? {
         switch self {
+        case .kakaoKeyMissing: return L("Enter your Kakao REST API key first.")
+        case .kakaoKeyRejected: return L("Kakao did not accept the REST API key. Check the key in Kakao Developers.")
         case .http(let code): return L("The server answered with error %d", code)
         case .badResponse: return L("Unexpected answer from the server")
         }
@@ -87,6 +95,7 @@ enum OnlineMetadata {
         switch source {
         case .anilist: return try await searchAniList(q)
         case .mangadex: return try await searchMangaDex(q)
+        case .kakao: return try await searchKakao(q)
         case .googleBooks: return try await searchGoogleBooks(q)
         }
     }
@@ -265,6 +274,127 @@ enum OnlineMetadata {
         return URL(string: "https://uploads.mangadex.org/covers/\(id)/\(file)")
     }
 
+    // MARK: Kakao Books (Daum book search)
+
+    /// The user's Kakao REST API key, kept in the login keychain. The environment variable
+    /// KAKAO_REST_API_KEY is used when nothing is saved (command line).
+    enum KakaoKey {
+        private static let service = "app.comicpress.kakao"
+        private static let account = "rest-api-key"
+        private static var query: [String: Any] {
+            [kSecClass as String: kSecClassGenericPassword,
+             kSecAttrService as String: service,
+             kSecAttrAccount as String: account]
+        }
+        static var value: String {
+            var q = query
+            q[kSecReturnData as String] = true
+            q[kSecMatchLimit as String] = kSecMatchLimitOne
+            var item: CFTypeRef?
+            if SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess,
+               let data = item as? Data, let s = String(data: data, encoding: .utf8), !s.isEmpty {
+                return s
+            }
+            return ProcessInfo.processInfo.environment["KAKAO_REST_API_KEY"] ?? ""
+        }
+        static func save(_ key: String) {
+            let k = key.trimmingCharacters(in: .whitespacesAndNewlines)
+            SecItemDelete(query as CFDictionary)
+            guard !k.isEmpty else { return }
+            var q = query
+            q[kSecValueData as String] = Data(k.utf8)
+            SecItemAdd(q as CFDictionary, nil)
+        }
+    }
+
+    private static func searchKakao(_ q: String, size: Int = 30) async throws -> [OnlineMatch] {
+        let key = KakaoKey.value
+        guard !key.isEmpty else { throw OnlineError.kakaoKeyMissing }
+        var c = URLComponents(string: "https://dapi.kakao.com/v3/search/book")!
+        c.queryItems = [URLQueryItem(name: "query", value: q),
+                        URLQueryItem(name: "size", value: String(size))]
+        guard let url = c.url else { throw OnlineError.badResponse }
+        var req = URLRequest(url: url)
+        req.setValue("KakaoAK \(key)", forHTTPHeaderField: "Authorization")
+        let root: Any
+        do {
+            root = try await json(req)
+        } catch OnlineError.http(let code) where code == 401 || code == 403 {
+            throw OnlineError.kakaoKeyRejected
+        }
+        guard let docs = (root as? [String: Any])?["documents"] as? [[String: Any]] else { throw OnlineError.badResponse }
+        return docs.compactMap(parseKakao)
+    }
+
+    private static func parseKakao(_ d: [String: Any]) -> OnlineMatch? {
+        let title = (d["title"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+        guard !title.isEmpty else { return nil }
+        let isbn = (d["isbn"] as? String ?? "").split(separator: " ").last.map(String.init) ?? ""
+        var m = OnlineMatch(id: "kk-\(isbn.isEmpty ? title : isbn)", source: .kakao,
+                            titles: ["ko": title, "native": title])
+        let authors = d["authors"] as? [String] ?? []
+        m.writer = authors.joined(separator: ", ")
+        m.publisher = d["publisher"] as? String ?? ""
+        m.year = String((d["datetime"] as? String ?? "").prefix(4))
+        m.summary = cleanText(d["contents"] as? String ?? "")
+        m.language = "ko"
+        m.isbn = isbn
+        m.coverURL = kakaoFullCover(d["thumbnail"] as? String ?? "")
+        return m
+    }
+
+    /// Kakao thumbnails are 120×174 resizes of a Daum image named in the `fname` parameter:
+    /// use the original instead.
+    static func kakaoFullCover(_ thumb: String) -> URL? {
+        guard !thumb.isEmpty, let c = URLComponents(string: thumb) else { return nil }
+        if let f = c.queryItems?.first(where: { $0.name == "fname" })?.value, !f.isEmpty {
+            return URL(string: f.replacingOccurrences(of: "http://", with: "https://"))
+        }
+        return URL(string: thumb)
+    }
+
+    /// "기생수 1(애장판)" → ("기생수 (애장판)", 1): the trailing number moves out, a trailing
+    /// edition note in brackets stays part of the series.
+    private static func splitEdition(_ title: String) -> (String, Double?) {
+        var t = title.trimmingCharacters(in: .whitespaces)
+        var note = ""
+        if let r = t.range(of: #"\s*[(\[][^()\[\]]*[)\]]\s*$"#, options: .regularExpression) {
+            note = String(t[r]).trimmingCharacters(in: .whitespaces)
+            t = String(t[..<r.lowerBound])
+        }
+        var volume: Double?
+        if let r = t.range(of: #"[\s.,:]*(제\s*)?\d+(\.\d+)?\s*(권|巻)?$"#, options: .regularExpression) {
+            let digits = t[r].replacingOccurrences(of: #"[^\d.]"#, with: "", options: .regularExpression)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            let rest = String(t[..<r.lowerBound])
+            if let v = Double(digits), !rest.trimmingCharacters(in: .whitespaces).isEmpty {
+                volume = v
+                t = rest
+            }
+        }
+        let series = note.isEmpty ? t : t + " " + note
+        return (series.trimmingCharacters(in: .whitespaces), volume)
+    }
+
+    /// The series part of an edition title: "기생수 애장판 3" → "기생수 애장판".
+    static func editionSeries(_ title: String) -> String { splitEdition(title).0 }
+
+    /// Volume number at the end of an edition title, if any.
+    static func editionVolume(_ title: String) -> Double? { splitEdition(title).1 }
+
+    /// The same edition as `match` (same series title and publisher) for another volume.
+    static func kakaoVolume(like match: OnlineMatch, volume: String) async -> OnlineMatch? {
+        guard let want = Double(volume.trimmingCharacters(in: .whitespaces)) else { return nil }
+        let base = editionSeries(match.titles["ko"] ?? "")
+        guard !base.isEmpty else { return nil }
+        if editionVolume(match.titles["ko"] ?? "") == want { return match }
+        let fmt = want == want.rounded() ? String(Int(want)) : String(want)
+        guard let results = try? await searchKakao("\(base) \(fmt)", size: 50) else { return nil }
+        let sameVolume = results.filter { editionVolume($0.titles["ko"] ?? "") == want }
+        return sameVolume.first { editionSeries($0.titles["ko"] ?? "") == base && $0.publisher == match.publisher }
+            ?? sameVolume.first { editionSeries($0.titles["ko"] ?? "") == base }
+    }
+
     // MARK: Google Books
 
     private static func searchGoogleBooks(_ q: String) async throws -> [OnlineMatch] {
@@ -340,7 +470,15 @@ enum OnlineMetadata {
             if overwrite || out[keyPath: kp].isEmpty { out[keyPath: kp] = v }
         }
         let seriesTitle = match.title(preferring: titleLanguage)
-        if match.source == .googleBooks {
+        if match.source == .kakao {
+            // One printed volume: its own title, plus the series name without the number.
+            set(\.title, seriesTitle)
+            set(\.series, editionSeries(seriesTitle))
+            if let v = editionVolume(seriesTitle) {
+                set(\.volume, v == v.rounded() ? String(Int(v)) : String(v))
+            }
+            set(\.year, match.year)
+        } else if match.source == .googleBooks {
             set(\.title, seriesTitle)
             set(\.year, match.year)
         } else {

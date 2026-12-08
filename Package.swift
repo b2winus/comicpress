@@ -13,6 +13,7 @@ let package = Package(
                 .linkedFramework("CoreImage"),
                 .linkedFramework("AppKit"),
                 .linkedFramework("CoreML"),
+                .linkedFramework("Security"),
             ]
         )
     ]

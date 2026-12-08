@@ -35,7 +35,7 @@ else
     echo "  · SDK: $sdk"
     if swiftc -O -parse-as-library "${FLAGS[@]+"${FLAGS[@]}"}" -sdk "$sdk" -target "$(uname -m)-apple-macos13.0" \
          -module-name ComicPress Sources/ComicPress/*.swift \
-         -framework PDFKit -framework CoreImage -framework AppKit -framework CoreML \
+         -framework PDFKit -framework CoreImage -framework AppKit -framework CoreML -framework Security \
          -o "$BIN" 2>"$LOGDIR/comicpress-swiftc.log"; then
       built=1; break
     fi
