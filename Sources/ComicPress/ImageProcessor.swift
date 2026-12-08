@@ -318,9 +318,9 @@ enum ImageProcessor {
             pages = out
         }
 
-        // 6b. Small screens (Xteink X4): read upright, panel by panel. Each page is cut into its
-        // panels in reading order (wide panels in two overlapping halves), and short pieces are
-        // stacked on one screen, so text shows about twice as big as on the whole page.
+        // 6b. Small screens (Xteink X4): read upright, panel by panel. Lettering is found with
+        // text recognition; panels share a screen while their lettering stays readable, a small
+        // panel full of small lettering gets a screen of its own, and no panel is cut.
         var wholePage = Set<Int>()   // pieces and overviews: shown whole, never trimmed to fill
         if settings.smallScreenStrips && settings.isSmallScreen && !isCover {
             let sw = Double(min(settings.targetWidth, settings.targetHeight))
@@ -332,14 +332,20 @@ enum ImageProcessor {
                 guard let sample = analysisSample(p) else { out.append(p); continue }
                 let lum = sample.luminance()
                 // Covers and big pictures without dialogue stay whole.
-                if isFirstPage || PanelSplitter.isSingleImage(lum: lum, width: sample.width, height: sample.height) {
+                if isFirstPage {
                     wholePage.insert(out.count)
                     out.append(p)
                     continue
                 }
-                let pieces = PanelSplitter.pieces(lum: lum, width: sample.width, height: sample.height,
-                                                  rtl: settings.readingDirection == .rtl, screen: (sw, sh))
-                let screens = PanelSplitter.screens(pieces, pageWidth: Double(sample.width), screen: (sw, sh))
+                let letters = PanelSplitter.lettering(lum: lum, width: sample.width, height: sample.height)
+                if PanelSplitter.isSingleImage(lum: lum, width: sample.width, height: sample.height, letters: letters) {
+                    wholePage.insert(out.count)
+                    out.append(p)
+                    continue
+                }
+                let screens = PanelSplitter.textScreens(lum: lum, width: sample.width, height: sample.height,
+                                                        rtl: settings.readingDirection == .rtl,
+                                                        screen: (sw, sh), letters: letters)
                 guard screens.count > 1 else { out.append(p); continue }
                 if settings.stripOverviewPage { wholePage.insert(out.count); out.append(p) }
                 let fx = Double(e.width) / Double(sample.width), fy = Double(e.height) / Double(sample.height)

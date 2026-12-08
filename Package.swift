@@ -14,6 +14,7 @@ let package = Package(
                 .linkedFramework("AppKit"),
                 .linkedFramework("CoreML"),
                 .linkedFramework("Security"),
+                .linkedFramework("Vision"),
             ]
         )
     ]

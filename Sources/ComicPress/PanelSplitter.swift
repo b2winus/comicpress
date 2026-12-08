@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import Vision
 
 /// Splits a comic page into reading-order pieces for small upright screens (Xteink X4).
 ///
@@ -153,7 +154,7 @@ enum PanelSplitter {
     /// A big picture is one panel filling most of the page with no straight frame lines
     /// inside; dialogue is found as clusters of small dark glyphs on white (speech balloons,
     /// caption boxes). Loud sound effects are big and don't count as dialogue.
-    static func isSingleImage(lum: [UInt8], width w: Int, height h: Int) -> Bool {
+    static func isSingleImage(lum: [UInt8], width w: Int, height h: Int, letters: [Rect]? = nil) -> Bool {
         guard w > 16, h > 16 else { return false }
         let tiers = panels(lum: lum, width: w, height: h, rtl: false)
         let all = Array(tiers.joined())
@@ -163,6 +164,11 @@ enum PanelSplitter {
         let frames = frameLines(lum: lum, width: w, height: h, transposed: false)
                    + frameLines(lum: lum, width: w, height: h, transposed: true)
         guard frames <= 2 else { return false }
+        if let letters {
+            // Dialogue: lines of normal-sized lettering (big sound effects don't count).
+            let dialogue = letters.filter { letterSize($0) < 0.04 * Double(h) }.count
+            if dialogue > 2 { return false }
+        }
         return textGlyphs(lum: lum, width: w, height: h) <= 2
     }
 
@@ -195,7 +201,7 @@ enum PanelSplitter {
 
     /// Small dark shapes sitting on white that have at least two similar-sized neighbours:
     /// lettering. Ink is slightly thickened first so the strokes of one syllable join up.
-    static func textGlyphs(lum: [UInt8], width w: Int, height h: Int) -> Int {
+    static func textGlyphBoxes(lum: [UInt8], width w: Int, height h: Int) -> [Rect] {
         var ink = [Bool](repeating: false, count: w * h)
         for y in 0..<h {
             for x in 0..<w where lum[y * w + x] < 128 {
@@ -233,7 +239,7 @@ enum PanelSplitter {
             guard Double(white) > 0.6 * Double(padArea) else { continue }
             boxes.append((x0, y0, x1, y1))
         }
-        var count = 0
+        var found: [Rect] = []
         for (i, a) in boxes.enumerated() {
             let ah = Double(a.y1 - a.y0)
             let acx = Double(a.x0 + a.x1) / 2, acy = Double(a.y0 + a.y1) / 2
@@ -249,9 +255,162 @@ enum PanelSplitter {
                     if neighbours >= 2 { break }
                 }
             }
-            if neighbours >= 2 { count += 1 }
+            if neighbours >= 2 {
+                found.append(Rect(x0: Double(a.x0), y0: Double(a.y0), x1: Double(a.x1), y1: Double(a.y1)))
+            }
         }
-        return count
+        return found
+    }
+
+    static func textGlyphs(lum: [UInt8], width w: Int, height h: Int) -> Int {
+        textGlyphBoxes(lum: lum, width: w, height: h).count
+    }
+
+    // MARK: Lettering (AI text recognition)
+
+    /// Lines of lettering on the page, found with the Vision framework's text recogniser
+    /// (Korean, Japanese, Chinese, English). Falls back to the glyph heuristic when Vision
+    /// finds nothing. Rectangles are in sample pixels, origin top-left.
+    static func lettering(lum: [UInt8], width w: Int, height h: Int) -> [Rect] {
+        var found: [Rect] = []
+        // Vision reads small scanned lettering better at twice the size.
+        let k = 2
+        if let space = CGColorSpace(name: CGColorSpace.genericGrayGamma2_2),
+           let provider = CGDataProvider(data: Data(lum) as CFData),
+           let gray = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: w,
+                              space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+                              provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent),
+           let ctx = CGContext(data: nil, width: w * k, height: h * k, bitsPerComponent: 8, bytesPerRow: 0,
+                               space: space, bitmapInfo: CGImageAlphaInfo.none.rawValue) {
+            ctx.interpolationQuality = .high
+            ctx.draw(gray, in: CGRect(x: 0, y: 0, width: w * k, height: h * k))
+            if let big = ctx.makeImage() {
+                let request = VNRecognizeTextRequest()
+                request.recognitionLevel = .accurate
+                request.usesLanguageCorrection = false
+                request.minimumTextHeight = 0.008
+                let wanted = ["ko-KR", "ja-JP", "zh-Hans", "en-US"]
+                if let supported = try? request.supportedRecognitionLanguages() {
+                    request.recognitionLanguages = wanted.filter { supported.contains($0) }
+                }
+                let handler = VNImageRequestHandler(cgImage: big, options: [:])
+                if (try? handler.perform([request])) != nil {
+                    for obs in request.results ?? [] {
+                        guard let top = obs.topCandidates(1).first, top.confidence >= 0.3 else { continue }
+                        let letters = top.string.unicodeScalars.filter { CharacterSet.letters.contains($0) }.count
+                        guard letters >= 1 else { continue }
+                        let b = obs.boundingBox
+                        let W = Double(w), H = Double(h)
+                        found.append(Rect(x0: Double(b.minX) * W, y0: (1 - Double(b.maxY)) * H,
+                                          x1: Double(b.maxX) * W, y1: (1 - Double(b.minY)) * H))
+                    }
+                }
+            }
+        }
+        if found.isEmpty { found = textGlyphBoxes(lum: lum, width: w, height: h) }
+        return found
+    }
+
+    /// Size of one letter in a line box: its height for horizontal lines, its width for
+    /// vertical ones.
+    static func letterSize(_ r: Rect) -> Double { min(r.w, r.h) }
+
+    // MARK: Text-aware screens
+
+    /// Letters are shown at least this tall (screen pixels) when the panel allows.
+    static let letterTarget = 18.0
+    /// Panels with lettering may be enlarged up to this (relative to the whole page on screen).
+    static let maxTextZoom = 2.3
+
+    /// Screens for one page, panel by panel in reading order. A panel is never cut: big
+    /// panels stay one piece. Neighbouring panels share a screen (side by side, or stacked
+    /// when that shows them bigger) as long as every panel's lettering still shows at least
+    /// `letterTarget` pixels tall; a small panel full of small lettering gets its own screen,
+    /// enlarged up to `maxTextZoom`. Panels without lettering only need to show as big as on
+    /// the whole page.
+    static func textScreens(lum: [UInt8], width w: Int, height h: Int, rtl: Bool,
+                            screen: (Double, Double), letters: [Rect], gap: Double = 10) -> [Screen] {
+        let W = Double(w), H = Double(h)
+        let (sw, sh) = screen
+        let base = min(sw / W, sh / H)
+        let tiers = panels(lum: lum, width: w, height: h, rtl: rtl)
+        let count = tiers.reduce(0) { $0 + $1.count }
+        let area = tiers.joined().reduce(0) { $0 + $1.w * $1.h }
+        if count <= 1 || area < 0.45 * W * H {
+            let grid = pieces(lum: lum, width: w, height: h, rtl: rtl, screen: screen)
+            return screens(grid, pageWidth: W, screen: screen, gap: gap)
+        }
+        struct Panel { var rect: Rect; var tier: Int; var need: Double; var hasText: Bool }
+        let padX = W * 0.012, padY = H * 0.012
+        var list: [Panel] = []
+        for (t, original) in tiers.enumerated() {
+            var tier = original
+            var i = 0
+            while tier.count > 1 && i < tier.count {
+                if tier[i].w < 0.2 * W {
+                    let j = i > 0 ? i - 1 : i + 1
+                    tier[min(i, j)] = tier[i].union(tier[j])
+                    tier.remove(at: max(i, j))
+                    i = 0
+                    continue
+                }
+                i += 1
+            }
+            for p in tier {
+                let r = Rect(x0: max(0, p.x0 - padX), y0: max(0, p.y0 - padY),
+                             x1: min(W, p.x1 + padX), y1: min(H, p.y1 + padY))
+                let inside = letters.filter { b in
+                    let cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2
+                    return cx >= r.x0 && cx < r.x1 && cy >= r.y0 && cy < r.y1
+                }
+                // Smallish lettering decides (the lower quartile), so big sound effects don't.
+                let sizes = inside.map(letterSize).filter { $0 < 0.06 * H }.sorted()
+                var need = 0.0
+                if !sizes.isEmpty {
+                    need = letterTarget / sizes[sizes.count / 4]
+                }
+                list.append(Panel(rect: r, tier: t, need: need, hasText: !sizes.isEmpty))
+            }
+        }
+        func scale(_ rows: [Rect], text: Bool) -> Double {
+            let maxW = rows.map { $0.w }.max() ?? 1
+            let sumH = rows.reduce(0) { $0 + $1.h }
+            let fit = min(sw / maxW, (sh - gap * Double(rows.count - 1)) / sumH)
+            return min(fit, (text ? maxTextZoom : maxZoom) * base)
+        }
+        func fits(_ rows: [Rect], _ ps: [Panel]) -> Bool {
+            let text = ps.contains { $0.hasText }
+            let need = max(ps.map { $0.need }.max() ?? 0, base)
+            return scale(rows, text: text) >= need
+        }
+        var groups: [(rows: [Rect], lastTier: Int, panels: [Panel])] = []
+        for p in list {
+            guard var g = groups.last else { groups.append((rows: [p.rect], lastTier: p.tier, panels: [p])); continue }
+            let ps = g.panels + [p]
+            var placed = false
+            if g.lastTier == p.tier, let last = g.rows.last {
+                // Side by side, as on the page.
+                var rows = g.rows
+                rows[rows.count - 1] = last.union(p.rect)
+                if fits(rows, ps) { g.rows = rows; placed = true }
+            }
+            if !placed {
+                // Below the others.
+                let rows = g.rows + [p.rect]
+                if fits(rows, ps) { g.rows = rows; g.lastTier = p.tier; placed = true }
+            }
+            if placed {
+                g.panels = ps
+                groups[groups.count - 1] = g
+            } else {
+                groups.append((rows: [p.rect], lastTier: p.tier, panels: [p]))
+            }
+        }
+        return groups.map { g in
+            let s = scale(g.rows, text: g.panels.contains { $0.hasText })
+            let height = g.rows.reduce(0) { $0 + $1.h * s } + gap * Double(g.rows.count - 1)
+            return Screen(pieces: g.rows.map { (rect: $0, scale: s) }, height: height)
+        }
     }
 
     /// Groups consecutive pieces into screens: each piece fitted to the screen (capped at

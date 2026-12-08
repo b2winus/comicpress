@@ -573,7 +573,7 @@ struct OptionsPanel: View {
                 if model.settings.isSmallScreen {
                     VStack(alignment: .leading, spacing: 4) {
                         Toggle(L("Read panel by panel"), isOn: $model.settings.smallScreenStrips)
-                        Text(L("Each page is cut into its panels in reading order and shown upright on 2–4 screens, with panels up to 1.8× bigger than on the whole page. The cover and big pictures without dialogue stay whole."))
+                        Text(L("Panels are shown upright in reading order. Text recognition finds the lettering: panels share a screen while their text stays readable, a small panel full of text gets a screen of its own, and big panels are never cut. The cover and big pictures without dialogue stay whole."))
                             .font(.caption).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -718,6 +718,9 @@ struct OptionsPanel: View {
                 Text(L("Pages that would go over the limit are saved at lower quality."))
                     .font(.caption).foregroundStyle(.secondary)
             }
+        }
+        Section(L("Online book info")) {
+            KakaoKeyField()
         }
         Section(L("Output")) {
             if model.settings.exportFormat.isKindle {
@@ -922,7 +925,7 @@ struct OnlineSearchSheet: View {
     @State private var error: String?
     @State private var includeCover = true
     @State private var overwrite = false
-    @State private var kakaoKey = ""
+    @State private var hasKakaoKey = false
 
     private var selected: OnlineMatch? { results.first { $0.id == selection } }
 
@@ -945,19 +948,10 @@ struct OnlineSearchSheet: View {
             Text(source.note + " · " + L("Only your search words are sent."))
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            if source == .kakao {
-                HStack {
-                    SecureField(L("Kakao REST API key"), text: $kakaoKey)
-                        .textFieldStyle(.roundedBorder)
-                        .onSubmit { OnlineMetadata.KakaoKey.save(kakaoKey); search() }
-                    Button(L("Save")) { OnlineMetadata.KakaoKey.save(kakaoKey); search() }
-                        .disabled(kakaoKey.trimmingCharacters(in: .whitespaces).isEmpty)
-                    Link(L("Get a key"), destination: URL(string: "https://developers.kakao.com/console/app")!)
-                        .font(.caption)
-                }
-                Text(L("Free. Make an app in Kakao Developers and copy its REST API key. It is kept in your keychain."))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+            // The key field shows only until a key is saved; after that it lives in
+            // Advanced settings → Online book info.
+            if source == .kakao && !hasKakaoKey {
+                KakaoKeyField { hasKakaoKey = true; search() }
             }
 
             ZStack {
@@ -998,12 +992,12 @@ struct OnlineSearchSheet: View {
             }
         }
         .padding(16)
-        .frame(width: 680, height: source == .kakao ? 700 : 640)
+        .frame(width: 680, height: source == .kakao && !hasKakaoKey ? 700 : 640)
         .onAppear {
             query = initialQuery
-            kakaoKey = OnlineMetadata.KakaoKey.value
+            hasKakaoKey = !OnlineMetadata.KakaoKey.value.isEmpty
             if Locale.current.language.languageCode?.identifier == "ko" || model.settings.titleLanguage == .korean,
-               !kakaoKey.isEmpty {
+               hasKakaoKey {
                 source = .kakao
             }
             if !query.isEmpty { search() }
@@ -1036,6 +1030,50 @@ struct OnlineSearchSheet: View {
             applying = false
             dismiss()
         }
+    }
+}
+
+/// Kakao REST API key: entered once, then shown only as "saved" with Change / Remove.
+struct KakaoKeyField: View {
+    var onSaved: () -> Void = {}
+    @State private var key = ""
+    @State private var saved = !OnlineMetadata.KakaoKey.value.isEmpty
+    @State private var editing = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if saved && !editing {
+                HStack {
+                    Label(L("Kakao REST API key saved"), systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                    Spacer()
+                    Button(L("Change")) { key = ""; editing = true }
+                    Button(L("Remove")) { OnlineMetadata.KakaoKey.save(""); saved = false }
+                }
+            } else {
+                HStack {
+                    SecureField(L("Kakao REST API key"), text: $key)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit(save)
+                    Button(L("Save"), action: save)
+                        .disabled(key.trimmingCharacters(in: .whitespaces).isEmpty)
+                    if editing { Button(L("Cancel")) { editing = false } }
+                    Link(L("Get a key"), destination: URL(string: "https://developers.kakao.com/console/app")!)
+                        .font(.caption)
+                }
+                Text(L("Free. Make an app in Kakao Developers and copy its REST API key. It is kept in your keychain."))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func save() {
+        guard !key.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        OnlineMetadata.KakaoKey.save(key)
+        saved = true
+        editing = false
+        onSaved()
     }
 }
 
