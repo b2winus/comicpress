@@ -573,7 +573,7 @@ struct OptionsPanel: View {
                 if model.settings.isSmallScreen {
                     VStack(alignment: .leading, spacing: 4) {
                         Toggle(L("Read panel by panel"), isOn: $model.settings.smallScreenStrips)
-                        Text(L("Each page is cut into its panels in reading order and shown upright on 2–4 screens, with panels up to 1.8× bigger than on the whole page."))
+                        Text(L("Each page is cut into its panels in reading order and shown upright on 2–4 screens, with panels up to 1.8× bigger than on the whole page. The cover and big pictures without dialogue stay whole."))
                             .font(.caption).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }

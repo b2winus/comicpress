@@ -241,6 +241,7 @@ final class AppModel: ObservableObject {
         let settings = self.settings
         let bookID = primaryBookID
         let allPages = previewPages
+        let isFirstPage = pageIndex == 0
         let profileKey = bookID.map { "\($0)-\(settings.flattenLighting)-\(settings.whiteBalance)-\(settings.autoLevels)-\(settings.autoCrop)" }
         let cachedProfile = profileKey.flatMap { profileCache[$0] }
         isPreviewLoading = true
@@ -255,7 +256,7 @@ final class AppModel: ObservableObject {
                 guard let cg = PageLoader.image(for: page.source, settings: settings) else { return (nil, nil, profile) }
                 let r = ImageProcessor.process(cg, settings: settings,
                                                profile: (settings.uniformTone || settings.autoCrop) ? profile : nil,
-                                               isCover: page.isCover)
+                                               isCover: page.isCover, isFirstPage: isFirstPage)
                 return (cg, r, profile)
             }.value
             if let key = profileKey, let p = out.2 { profileCache[key] = p }

@@ -185,8 +185,10 @@ enum ImageProcessor {
     /// - Parameters:
     ///   - profile: volume-wide tone reference, used to keep pages consistent.
     ///   - isCover: covers skip deskew, crop, split and tone matching.
+    ///   - isFirstPage: the book's first page (usually the cover) is never cut into panels.
     static func process(_ input: CGImage, settings rawSettings: ProcessingSettings,
-                        profile: ToneProfile? = nil, isCover: Bool = false) -> ProcessResult {
+                        profile: ToneProfile? = nil, isCover: Bool = false,
+                        isFirstPage: Bool = false) -> ProcessResult {
         var settings = rawSettings
         if isCover {
             settings.deskew = false
@@ -329,6 +331,12 @@ enum ImageProcessor {
                 let e = p.extent
                 guard let sample = analysisSample(p) else { out.append(p); continue }
                 let lum = sample.luminance()
+                // Covers and big pictures without dialogue stay whole.
+                if isFirstPage || PanelSplitter.isSingleImage(lum: lum, width: sample.width, height: sample.height) {
+                    wholePage.insert(out.count)
+                    out.append(p)
+                    continue
+                }
                 let pieces = PanelSplitter.pieces(lum: lum, width: sample.width, height: sample.height,
                                                   rtl: settings.readingDirection == .rtl, screen: (sw, sh))
                 let screens = PanelSplitter.screens(pieces, pageWidth: Double(sample.width), screen: (sw, sh))

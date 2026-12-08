@@ -146,6 +146,114 @@ enum PanelSplitter {
         return out
     }
 
+    // MARK: Whole images
+
+    /// True when the page is one big picture with (almost) no dialogue, such as a title page
+    /// or a splash illustration. Those stay whole on small screens instead of being cut up.
+    /// A big picture is one panel filling most of the page with no straight frame lines
+    /// inside; dialogue is found as clusters of small dark glyphs on white (speech balloons,
+    /// caption boxes). Loud sound effects are big and don't count as dialogue.
+    static func isSingleImage(lum: [UInt8], width w: Int, height h: Int) -> Bool {
+        guard w > 16, h > 16 else { return false }
+        let tiers = panels(lum: lum, width: w, height: h, rtl: false)
+        let all = Array(tiers.joined())
+        let biggest = all.map { $0.w * $0.h }.max() ?? 0
+        guard all.count <= 1 || biggest >= 0.7 * Double(w * h) else { return false }
+        if all.count == 0 { return true }   // blank or nearly blank page
+        let frames = frameLines(lum: lum, width: w, height: h, transposed: false)
+                   + frameLines(lum: lum, width: w, height: h, transposed: true)
+        guard frames <= 2 else { return false }
+        return textGlyphs(lum: lum, width: w, height: h) <= 2
+    }
+
+    /// Straight dark lines longer than 35% of the page with white on one side: panel borders.
+    /// The outer 6% (page frame) is ignored.
+    static func frameLines(lum: [UInt8], width w: Int, height h: Int, transposed: Bool) -> Int {
+        let (n, len) = transposed ? (w, h) : (h, w)
+        func at(_ line: Int, _ i: Int) -> UInt8 { transposed ? lum[i * w + line] : lum[line * w + i] }
+        let margin = Int(Double(n) * 0.06)
+        guard n - margin > margin else { return 0 }
+        var groups = 0
+        var lastHit = -10
+        for line in margin..<(n - margin) {
+            var best = 0, bestStart = 0, cur = 0
+            for i in 0..<len {
+                if at(line, i) < 110 { cur += 1; if cur > best { best = cur; bestStart = i - cur + 1 } } else { cur = 0 }
+            }
+            guard Double(best) >= 0.35 * Double(len) else { continue }
+            func lightFraction(_ l: Int) -> Double {
+                var k = 0
+                for i in bestStart..<(bestStart + best) where at(l, i) > 200 { k += 1 }
+                return Double(k) / Double(best)
+            }
+            guard max(lightFraction(max(0, line - 4)), lightFraction(min(n - 1, line + 4))) > 0.6 else { continue }
+            if line - lastHit > 3 { groups += 1 }
+            lastHit = line
+        }
+        return groups
+    }
+
+    /// Small dark shapes sitting on white that have at least two similar-sized neighbours:
+    /// lettering. Ink is slightly thickened first so the strokes of one syllable join up.
+    static func textGlyphs(lum: [UInt8], width w: Int, height h: Int) -> Int {
+        var ink = [Bool](repeating: false, count: w * h)
+        for y in 0..<h {
+            for x in 0..<w where lum[y * w + x] < 128 {
+                ink[y * w + x] = true
+                if x > 0 { ink[y * w + x - 1] = true }
+                if x < w - 1 { ink[y * w + x + 1] = true }
+                if y > 0 { ink[(y - 1) * w + x] = true }
+                if y < h - 1 { ink[(y + 1) * w + x] = true }
+            }
+        }
+        // Connected components (4-neighbour) with their bounding boxes.
+        var seen = [Bool](repeating: false, count: w * h)
+        var boxes: [(x0: Int, y0: Int, x1: Int, y1: Int)] = []
+        var stack: [Int] = []
+        let H = Double(h)
+        for start in 0..<(w * h) where ink[start] && !seen[start] {
+            seen[start] = true
+            stack.append(start)
+            var x0 = w, y0 = h, x1 = 0, y1 = 0
+            while let i = stack.popLast() {
+                let x = i % w, y = i / w
+                x0 = min(x0, x); x1 = max(x1, x + 1); y0 = min(y0, y); y1 = max(y1, y + 1)
+                if x > 0, ink[i - 1], !seen[i - 1] { seen[i - 1] = true; stack.append(i - 1) }
+                if x < w - 1, ink[i + 1], !seen[i + 1] { seen[i + 1] = true; stack.append(i + 1) }
+                if y > 0, ink[i - w], !seen[i - w] { seen[i - w] = true; stack.append(i - w) }
+                if y < h - 1, ink[i + w], !seen[i + w] { seen[i + w] = true; stack.append(i + w) }
+            }
+            let gh = Double(y1 - y0), gw = Double(x1 - x0)
+            guard gh >= 0.008 * H, gh <= 0.035 * H, gw <= 0.10 * H else { continue }
+            let pad = max(2, (y1 - y0) / 2)
+            let px0 = max(0, x0 - pad), px1 = min(w, x1 + pad), py0 = max(0, y0 - pad), py1 = min(h, y1 + pad)
+            var white = 0
+            for y in py0..<py1 { for x in px0..<px1 where lum[y * w + x] > 200 { white += 1 } }
+            let padArea: Int = (px1 - px0) * (py1 - py0)
+            guard Double(white) > 0.6 * Double(padArea) else { continue }
+            boxes.append((x0, y0, x1, y1))
+        }
+        var count = 0
+        for (i, a) in boxes.enumerated() {
+            let ah = Double(a.y1 - a.y0)
+            let acx = Double(a.x0 + a.x1) / 2, acy = Double(a.y0 + a.y1) / 2
+            var neighbours = 0
+            for (j, b) in boxes.enumerated() where j != i {
+                let bh = Double(b.y1 - b.y0)
+                guard max(ah, bh) / max(1, min(ah, bh)) <= 1.8 else { continue }
+                let reach = 1.6 * max(ah, bh)
+                let bcx: Double = Double(b.x0 + b.x1) / 2
+                let bcy: Double = Double(b.y0 + b.y1) / 2
+                if abs(bcx - acx) < reach && abs(bcy - acy) < reach {
+                    neighbours += 1
+                    if neighbours >= 2 { break }
+                }
+            }
+            if neighbours >= 2 { count += 1 }
+        }
+        return count
+    }
+
     /// Groups consecutive pieces into screens: each piece fitted to the screen (capped at
     /// `maxZoom`), stacked top to bottom while they fit.
     static func screens(_ pieces: [Rect], pageWidth W: Double, screen: (Double, Double),

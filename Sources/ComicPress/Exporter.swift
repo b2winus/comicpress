@@ -146,7 +146,8 @@ enum Exporter {
                 let first = start
                 DispatchQueue.concurrentPerform(iterations: end - first) { k in
                     let encoded: [EncodedPage]? = autoreleasepool {
-                        renderPage(pages[first + k], settings: settings, profile: profile, byteBudget: budget)
+                        renderPage(pages[first + k], settings: settings, profile: profile, byteBudget: budget,
+                                   isFirstPage: first + k == 0)
                     }
                     lock.lock()
                     results[k] = encoded
@@ -202,9 +203,10 @@ enum Exporter {
 
     /// `byteBudget` (per source page) lowers the JPEG quality step by step until the page fits.
     static func renderPage(_ page: PageItem, settings: ProcessingSettings, profile: ToneProfile?,
-                           byteBudget: Int? = nil) -> [EncodedPage]? {
+                           byteBudget: Int? = nil, isFirstPage: Bool = false) -> [EncodedPage]? {
         guard let cg = PageLoader.image(for: page.source, settings: settings) else { return nil }
-        let result = ImageProcessor.process(cg, settings: settings, profile: profile, isCover: page.isCover)
+        let result = ImageProcessor.process(cg, settings: settings, profile: profile, isCover: page.isCover,
+                                                isFirstPage: isFirstPage)
         let perImage = byteBudget.map { $0 / max(1, result.images.count) }
         let encoded = result.images.compactMap { img -> EncodedPage? in
             guard let data = encode(img, quality: settings.effectiveQuality, budget: perImage) else { return nil }
