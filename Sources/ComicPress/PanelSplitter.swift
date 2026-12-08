@@ -324,9 +324,9 @@ enum PanelSplitter {
     // MARK: Text-aware screens
 
     /// Letters are shown at least this tall (screen pixels) when the panel allows.
-    static let letterTarget = 18.0
+    static let letterTarget = 15.0
     /// Panels with lettering may be enlarged up to this (relative to the whole page on screen).
-    static let maxTextZoom = 2.3
+    static let maxTextZoom = 2.2
 
     /// Screens for one page, panel by panel in reading order. A panel is never cut: big
     /// panels stay one piece. Neighbouring panels share a screen (side by side, or stacked
@@ -516,6 +516,23 @@ enum PanelSplitter {
             } else {
                 segments.append(seg)
             }
+        }
+        // Slivers (under a quarter of the strip) join their narrower neighbour.
+        var k = 0
+        while segments.count > 1 && k < segments.count {
+            if segments[k].1 - segments[k].0 < 0.25 * r.w {
+                let j: Int
+                if k == 0 { j = 1 } else if k == segments.count - 1 { j = k - 1 } else {
+                    let left = segments[k - 1].1 - segments[k - 1].0, right = segments[k + 1].1 - segments[k + 1].0
+                    j = left <= right ? k - 1 : k + 1
+                }
+                let lo = min(k, j), hi = max(k, j)
+                segments[lo] = (segments[lo].0, segments[hi].1)
+                segments.remove(at: hi)
+                k = 0
+                continue
+            }
+            k += 1
         }
         // A segment that is still too wide (one long balloon row) is halved.
         var parts: [(Double, Double)] = []
