@@ -37,7 +37,15 @@ jobs:
           python3 - <<'PY'
           import struct, zlib
           def png(path, w, h, v):
-              raw = b''.join(b'\x00' + bytes([v]) * w for _ in range(h))
+              # A 2x2 panel layout: black frames on white with grey insides (so Xteink cuts it).
+              def px(x, y):
+                  for x0, x1 in ((20, 290), (310, 580)):
+                      for y0, y1 in ((20, 440), (460, 880)):
+                          if x0 <= x < x1 and y0 <= y < y1:
+                              edge = x < x0 + 3 or x >= x1 - 3 or y < y0 + 3 or y >= y1 - 3
+                              return 0 if edge else v
+                  return 255
+              raw = b''.join(b'\x00' + bytes(px(x, y) for x in range(w)) for y in range(h))
               def chunk(t, d): return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
               open(path, 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 0, 0, 0, 0))
                                      + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
