@@ -16,6 +16,8 @@ import Vision
 /// All rectangles are in the analysed sample's pixels, origin top-left.
 enum PanelSplitter {
     struct Rect { var x0, y0, x1, y1: Double
+        /// For lettering: estimated size of one letter (0 = unknown, use the box).
+        var letter = 0.0
         var w: Double { x1 - x0 }
         var h: Double { y1 - y0 }
         func union(_ o: Rect) -> Rect { Rect(x0: min(x0, o.x0), y0: min(y0, o.y0), x1: max(x1, o.x1), y1: max(y1, o.y1)) }
@@ -301,8 +303,12 @@ enum PanelSplitter {
                         guard letters >= 1 else { continue }
                         let b = obs.boundingBox
                         let W = Double(w), H = Double(h)
-                        found.append(Rect(x0: Double(b.minX) * W, y0: (1 - Double(b.maxY)) * H,
-                                          x1: Double(b.maxX) * W, y1: (1 - Double(b.minY)) * H))
+                        var r = Rect(x0: Double(b.minX) * W, y0: (1 - Double(b.maxY)) * H,
+                                     x1: Double(b.maxX) * W, y1: (1 - Double(b.minY)) * H)
+                        // A box can hold several lines: letter size from its area per letter.
+                        let chars = top.string.unicodeScalars.filter { !CharacterSet.whitespacesAndNewlines.contains($0) }.count
+                        r.letter = min(min(r.w, r.h), (r.w * r.h / Double(max(1, chars))).squareRoot())
+                        found.append(r)
                     }
                 }
             }
@@ -313,7 +319,7 @@ enum PanelSplitter {
 
     /// Size of one letter in a line box: its height for horizontal lines, its width for
     /// vertical ones.
-    static func letterSize(_ r: Rect) -> Double { min(r.w, r.h) }
+    static func letterSize(_ r: Rect) -> Double { r.letter > 0 ? r.letter : min(r.w, r.h) }
 
     // MARK: Text-aware screens
 
@@ -444,7 +450,7 @@ enum PanelSplitter {
         func box(_ r: Rect) -> [Double] { [r.x0, r.y0, r.x1, r.y1].map { ($0 * 10).rounded() / 10 } }
         let entry: [String: Any] = [
             "w": width, "h": height,
-            "letters": letters.map(box),
+            "letters": letters.map { box($0) + [($0.letter * 10).rounded() / 10] },
             "panels": panels.map { ["r": box($0.0), "need": ($0.1 * 1000).rounded() / 1000] as [String: Any] },
             "screens": screens.map { s in ["scale": ((s.pieces.first?.scale ?? 0) * 1000).rounded() / 1000,
                                            "rows": s.pieces.map { box($0.rect) }] as [String: Any] },
