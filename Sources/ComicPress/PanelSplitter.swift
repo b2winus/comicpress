@@ -376,18 +376,12 @@ enum PanelSplitter {
                 let r = Rect(x0: max(0, p.x0 - padX), y0: max(0, p.y0 - padY),
                              x1: min(W, p.x1 + padX), y1: min(H, p.y1 + padY))
                 let whole = Panel(rect: r, tier: t, letters: letters, pageHeight: H)
-                // A short wide strip whose lettering would still show too small on its own is
-                // read in overlapping parts (first-read part first). Big panels stay whole.
+                // A long flat strip whose lettering would show too small on its own is read in
+                // parts cut between its speech balloons (first-read part first). Big panels stay whole.
                 let alone = min(sw / r.w, sh / r.h, maxTextZoom * base)
-                if whole.hasText && alone < whole.need * 0.9 && r.w > 1.2 * r.h && r.w * r.h < 0.35 * W * H {
-                    let parts = min(3, Int((whole.need / alone).rounded(.up)))
-                    let overlap = r.w * 0.08
-                    let pw = (r.w + overlap * Double(parts - 1)) / Double(parts)
-                    var cuts: [Rect] = []
-                    for k in 0..<parts {
-                        let x0 = r.x0 + Double(k) * (pw - overlap)
-                        cuts.append(Rect(x0: x0, y0: r.y0, x1: min(r.x1, x0 + pw), y1: r.y1))
-                    }
+                if whole.hasText && alone < whole.need * 0.95 && r.w > 1.5 * r.h && r.w * r.h < 0.5 * W * H {
+                    var cuts = dialogueCuts(r, letters: letters, lum: lum, width: w, height: h,
+                                            need: whole.need, screen: screen, base: base)
                     if rtl { cuts.reverse() }
                     // Parts never share a row, so each is stacked under the previous one.
                     for (k, c) in cuts.enumerated() {
@@ -432,11 +426,111 @@ enum PanelSplitter {
                 groups.append((rows: [p.rect], lastTier: p.tier, panels: [p]))
             }
         }
-        return groups.map { g in
+        let result: [Screen] = groups.map { g in
             let s = scale(g.rows, text: g.panels.contains { $0.hasText })
             let height = g.rows.reduce(0) { $0 + $1.h * s } + gap * Double(g.rows.count - 1)
             return Screen(pieces: g.rows.map { (rect: $0, scale: s) }, height: height)
         }
+        debugLog(width: w, height: h, letters: letters, panels: list.map { ($0.rect, $0.need) }, screens: result)
+        return result
+    }
+
+    private static let logLock = NSLock()
+
+    /// With COMICPRESS_PANEL_LOG=<file>, one JSON line per page: lettering, panels and screens
+    /// (sample pixels), for tuning the layout.
+    private static func debugLog(width: Int, height: Int, letters: [Rect], panels: [(Rect, Double)], screens: [Screen]) {
+        guard let path = ProcessInfo.processInfo.environment["COMICPRESS_PANEL_LOG"] else { return }
+        func box(_ r: Rect) -> [Double] { [r.x0, r.y0, r.x1, r.y1].map { ($0 * 10).rounded() / 10 } }
+        let entry: [String: Any] = [
+            "w": width, "h": height,
+            "letters": letters.map(box),
+            "panels": panels.map { ["r": box($0.0), "need": ($0.1 * 1000).rounded() / 1000] as [String: Any] },
+            "screens": screens.map { s in ["scale": ((s.pieces.first?.scale ?? 0) * 1000).rounded() / 1000,
+                                           "rows": s.pieces.map { box($0.rect) }] as [String: Any] },
+        ]
+        guard var data = try? JSONSerialization.data(withJSONObject: entry) else { return }
+        data.append(0x0A)
+        logLock.lock(); defer { logLock.unlock() }
+        if !FileManager.default.fileExists(atPath: path) { FileManager.default.createFile(atPath: path, contents: nil) }
+        if let fh = FileHandle(forWritingAtPath: path) {
+            fh.seekToEndOfFile()
+            fh.write(data)
+            fh.closeFile()
+        }
+    }
+
+    /// Splits a long flat strip into left-to-right parts between its speech balloons, so each
+    /// part shows its lettering big enough. Balloons are columns of lettering; the cut goes
+    /// through the emptiest column between two balloons. Neighbouring parts are joined again
+    /// while they still show big enough. Without separate balloons, equal overlapping parts.
+    static func dialogueCuts(_ r: Rect, letters: [Rect], lum: [UInt8], width w: Int, height h: Int,
+                             need: Double, screen: (Double, Double), base: Double) -> [Rect] {
+        let (sw, sh) = screen
+        func shows(_ a: Double, _ b: Double) -> Bool {
+            min(sw / (b - a), sh / r.h, maxTextZoom * base) >= need * 0.95
+        }
+        // Balloons: x-ranges of lettering inside the strip, merged when they overlap or nearly touch.
+        let inside = letters.filter { b in
+            let cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2
+            return cx >= r.x0 && cx < r.x1 && cy >= r.y0 && cy < r.y1
+        }.sorted { $0.x0 < $1.x0 }
+        var balloons: [(Double, Double)] = []
+        for b in inside {
+            let slack = letterSize(b) * 1.2
+            if let last = balloons.last, b.x0 <= last.1 + slack {
+                balloons[balloons.count - 1].1 = max(last.1, b.x1)
+            } else {
+                balloons.append((b.x0, b.x1))
+            }
+        }
+        var bounds: [Double] = [r.x0]
+        if balloons.count >= 2 {
+            for i in 0..<(balloons.count - 1) {
+                let a = Int(balloons[i].1.rounded(.up)), b = Int(balloons[i + 1].0.rounded(.down))
+                guard b > a else { bounds.append((balloons[i].1 + balloons[i + 1].0) / 2); continue }
+                // Emptiest column between the two balloons.
+                var best = a, bestInk = Int.max
+                let y0 = max(0, Int(r.y0)), y1 = min(h, Int(r.y1))
+                for x in a..<min(b, w) {
+                    var ink = 0
+                    for y in y0..<y1 where lum[y * w + x] < 160 { ink += 1 }
+                    if ink < bestInk { bestInk = ink; best = x }
+                }
+                bounds.append(Double(best))
+            }
+        }
+        bounds.append(r.x1)
+        // Join neighbouring segments while the joined part still shows big enough.
+        var segments: [(Double, Double)] = []
+        for i in 0..<(bounds.count - 1) {
+            let seg = (bounds[i], bounds[i + 1])
+            if let last = segments.last, shows(last.0, seg.1) {
+                segments[segments.count - 1].1 = seg.1
+            } else {
+                segments.append(seg)
+            }
+        }
+        // A segment that is still too wide (one long balloon row) is halved.
+        var parts: [(Double, Double)] = []
+        for seg in segments {
+            if !shows(seg.0, seg.1) && segments.count == 1 {
+                let alone = min(sw / (seg.1 - seg.0), sh / r.h, maxTextZoom * base)
+                let n = min(3, Int((need / alone).rounded(.up)))
+                let width = seg.1 - seg.0
+                let overlap = width * 0.08
+                let pw = (width + overlap * Double(n - 1)) / Double(n)
+                for k in 0..<n {
+                    let x0 = seg.0 + Double(k) * (pw - overlap)
+                    parts.append((x0, min(seg.1, x0 + pw)))
+                }
+            } else {
+                parts.append(seg)
+            }
+        }
+        // A little overlap so nothing at a cut is lost.
+        let pad = r.w * 0.02
+        return parts.map { Rect(x0: max(r.x0, $0.0 - pad), y0: r.y0, x1: min(r.x1, $0.1 + pad), y1: r.y1) }
     }
 
     /// Groups consecutive pieces into screens: each piece fitted to the screen (capped at
