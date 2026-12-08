@@ -56,7 +56,7 @@ jobs:
           for f in kindle epub kepub pdf cbz; do
             dist/ComicPress.app/Contents/MacOS/ComicPress --convert /tmp/in --out /tmp/out --format $f --preset kindle-pw12
           done
-          # Xteink: pages cut into strips; 4 greys (.xtch) by default, black and white (.xtc) with --bw
+          # Xteink: panel screens; 4 greys (.xtch) by default, black and white (.xtc) with --bw
           dist/ComicPress.app/Contents/MacOS/ComicPress --convert /tmp/in --out /tmp/out --format xtc --preset xteink-x4
           dist/ComicPress.app/Contents/MacOS/ComicPress --convert /tmp/in --out /tmp/out --format xtc --preset xteink-x4 --bw
           ls -la /tmp/out
@@ -80,7 +80,7 @@ jobs:
                   p1, p2 = d[off + 22:off + 22 + 48000], d[off + 22 + 48000:off + size]
                   print('grey pixels present:', any(a != b for a, b in zip(p1, p2)))
               print(f, 'ok:', n, 'pages')
-              assert n > 4, 'pages were not cut into strips'
+              assert n >= 4, 'pages missing'  # panels without lettering may share one screen
           PY
           ./build.sh >/dev/null
 
