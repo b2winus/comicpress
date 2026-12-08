@@ -340,7 +340,23 @@ enum PanelSplitter {
             let grid = pieces(lum: lum, width: w, height: h, rtl: rtl, screen: screen)
             return screens(grid, pageWidth: W, screen: screen, gap: gap)
         }
-        struct Panel { var rect: Rect; var tier: Int; var need: Double; var hasText: Bool }
+        struct Panel {
+            var rect: Rect; var tier: Int; var need = 0.0; var hasText = false
+            init(rect r: Rect, tier: Int, letters: [Rect], pageHeight H: Double) {
+                rect = r
+                self.tier = tier
+                let inside = letters.filter { b in
+                    let cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2
+                    return cx >= r.x0 && cx < r.x1 && cy >= r.y0 && cy < r.y1
+                }
+                // Smallish lettering decides (the lower quartile), so big sound effects don't.
+                let sizes = inside.map(PanelSplitter.letterSize).filter { $0 < 0.06 * H }.sorted()
+                if !sizes.isEmpty {
+                    need = PanelSplitter.letterTarget / sizes[sizes.count / 4]
+                    hasText = true
+                }
+            }
+        }
         let padX = W * 0.012, padY = H * 0.012
         var list: [Panel] = []
         for (t, original) in tiers.enumerated() {
@@ -359,17 +375,27 @@ enum PanelSplitter {
             for p in tier {
                 let r = Rect(x0: max(0, p.x0 - padX), y0: max(0, p.y0 - padY),
                              x1: min(W, p.x1 + padX), y1: min(H, p.y1 + padY))
-                let inside = letters.filter { b in
-                    let cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2
-                    return cx >= r.x0 && cx < r.x1 && cy >= r.y0 && cy < r.y1
+                let whole = Panel(rect: r, tier: t, letters: letters, pageHeight: H)
+                // A short wide strip whose lettering would still show too small on its own is
+                // read in overlapping parts (first-read part first). Big panels stay whole.
+                let alone = min(sw / r.w, sh / r.h, maxTextZoom * base)
+                if whole.hasText && alone < whole.need * 0.9 && r.w > 1.2 * r.h && r.w * r.h < 0.35 * W * H {
+                    let parts = min(3, Int((whole.need / alone).rounded(.up)))
+                    let overlap = r.w * 0.08
+                    let pw = (r.w + overlap * Double(parts - 1)) / Double(parts)
+                    var cuts: [Rect] = []
+                    for k in 0..<parts {
+                        let x0 = r.x0 + Double(k) * (pw - overlap)
+                        cuts.append(Rect(x0: x0, y0: r.y0, x1: min(r.x1, x0 + pw), y1: r.y1))
+                    }
+                    if rtl { cuts.reverse() }
+                    // Parts never share a row, so each is stacked under the previous one.
+                    for (k, c) in cuts.enumerated() {
+                        list.append(Panel(rect: c, tier: t * 100 + k + 1, letters: letters, pageHeight: H))
+                    }
+                } else {
+                    list.append(whole)
                 }
-                // Smallish lettering decides (the lower quartile), so big sound effects don't.
-                let sizes = inside.map(letterSize).filter { $0 < 0.06 * H }.sorted()
-                var need = 0.0
-                if !sizes.isEmpty {
-                    need = letterTarget / sizes[sizes.count / 4]
-                }
-                list.append(Panel(rect: r, tier: t, need: need, hasText: !sizes.isEmpty))
             }
         }
         func scale(_ rows: [Rect], text: Bool) -> Double {
