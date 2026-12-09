@@ -7,8 +7,8 @@
     <key>CFBundleExecutable</key><string>ComicPress</string>
     <key>CFBundleIdentifier</key><string>app.comicpress.ComicPress</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.10.0</string>
-    <key>CFBundleVersion</key><string>28</string>
+    <key>CFBundleShortVersionString</key><string>0.10.1</string>
+    <key>CFBundleVersion</key><string>29</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
     <key>CFBundleLocalizations</key>

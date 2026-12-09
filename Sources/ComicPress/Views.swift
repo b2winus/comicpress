@@ -36,7 +36,7 @@ struct ContentView: View {
         }
         // Picking a reader also picks the file type it opens best.
         .onChange(of: model.settings.presetID) { _ in
-            let rec = DevicePreset.preset(id: model.settings.presetID).group.recommendedFormat
+            let rec = DevicePreset.preset(id: model.settings.presetID).recommendedFormat
             if let rec, ExportFormat.available.contains(rec) { model.settings.exportFormat = rec }
         }
         .dropDestination(for: URL.self) { urls, _ in
@@ -529,6 +529,29 @@ struct BatchBar: View {
 
 // MARK: - Options
 
+/// Under the device menu: which readers share this screen, and its size.
+struct DeviceCaption: View {
+    let preset: DevicePreset
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if !preset.devices.isEmpty {
+                Text(L("Devices: %@", preset.devices))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text(screenLine)
+        }
+        .font(.caption).foregroundStyle(.secondary)
+    }
+
+    private var screenLine: String {
+        var parts = [L("Screen %@ pixels", "\(preset.width)×\(preset.height)")]
+        if preset.inches > 0 { parts.append(String(format: "%g\"", preset.inches)) }
+        if let ppi = preset.ppi { parts.append("\(Int(ppi.rounded())) ppi") }
+        return parts.joined(separator: " · ")
+    }
+}
+
 /// The everyday choices (reader, format, direction, quality) are always visible;
 /// everything else sits under "Advanced settings", which starts closed.
 struct OptionsPanel: View {
@@ -546,15 +569,14 @@ struct OptionsPanel: View {
                         ForEach(DevicePreset.Group.allCases, id: \.self) { group in
                             Section(group.label) {
                                 ForEach(DevicePreset.all.filter { $0.group == group }) { p in
-                                    // Name only, so it fits; the screen size is shown below.
-                                    Text(p.group == .custom ? p.displayName : L(p.name)).tag(p.id)
+                                    // Resolution and a short name; the full device list is shown below.
+                                    Text(p.menuLabel).tag(p.id)
                                 }
                             }
                         }
                     }
                     if model.settings.presetID != DevicePreset.customID {
-                        Text(L("Screen %@ pixels", "\(preset.width)×\(preset.height)"))
-                            .font(.caption).foregroundStyle(.secondary)
+                        DeviceCaption(preset: preset)
                     }
                 }
                 if model.settings.presetID == DevicePreset.customID {
@@ -587,13 +609,13 @@ struct OptionsPanel: View {
                 StackedRow(L("Format")) {
                     Picker(L("Format"), selection: $model.settings.exportFormat) {
                         ForEach(ExportFormat.available) { f in
-                            Text(f == preset.group.recommendedFormat ? L("%@ (recommended)", f.label) : f.label).tag(f)
+                            Text(f == preset.recommendedFormat ? L("%@ (recommended)", f.label) : f.label).tag(f)
                         }
                     }
                 }
                 // The format follows the device, so the explanation only shows when the
                 // user picked something else (or when Kindle tools are missing).
-                if model.settings.exportFormat != preset.group.recommendedFormat
+                if model.settings.exportFormat != preset.recommendedFormat
                     || model.settings.exportFormat == .mobi {
                     FormatHint(format: model.settings.exportFormat)
                 }
@@ -606,7 +628,7 @@ struct OptionsPanel: View {
                             .font(.caption).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                } else if preset.group == .small {
+                } else if preset.brand == .xteink {
                     Text(L("On a small reader, pictures in EPUB, CBZ or PDF are decoded by the reader on every new page, so page turns are slow. The Xteink format is ready to show and turns fastest."))
                         .font(.caption).foregroundStyle(.orange)
                         .fixedSize(horizontal: false, vertical: true)

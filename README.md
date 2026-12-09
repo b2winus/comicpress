@@ -23,10 +23,24 @@
 | 리사이즈 | 기기 프리셋 해상도에 맞춰 Lanczos로 줄이고 살짝 선명하게 합니다 |
 | 내보내기 | CBZ(ComicInfo.xml 포함), EPUB 3 고정 레이아웃, PDF(JPEG 그대로 포함), JPG 폴더 |
 
-### 기기 프리셋
-Supernote Manta / A5 X / Nomad, Kindle Paperwhite 10·11·12세대 / Colorsoft / Oasis / Scribe,
-Kobo Clara / Libra / Sage / Elipsa, BOOX Palma / Page / Note Air, Xteink X4,
-iPad 11"/13", 화면 비율(3:4, 2:3, 3:5, 9:16, A4), 직접 입력.
+### 기기 프리셋 (0.10.1부터 화면 크기·해상도별)
+기기 메뉴는 화면 크기별로 묶여 있고, 항목은 `해상도 · 기기 이름`입니다. 고르면 아래에 그 해상도를 쓰는 기기 목록과 인치·ppi가 나옵니다.
+
+| 화면 | 해상도 | 대표 기기 |
+|---|---|---|
+| 5인치 미만 | 528×792 | Xteink X3 (3.7") |
+| | 480×800 | Xteink X4 / X4 Pro (4.3") |
+| 휴대폰형 6.1인치 | 824×1648 | BOOX Palma / Palma 2 / 2 Pro / Palma 3 |
+| 6인치 | 1072×1448 | Kindle (2022·2024), Paperwhite 10세대 · Kobo Clara BW/2E/Colour · BOOX Go 6, Poke 5 |
+| 6.8–7인치 | 1236×1648 | Kindle Paperwhite 11세대 |
+| | 1272×1696 | Kindle Paperwhite 12세대 · Colorsoft |
+| | 1264×1680 | Kindle Oasis · Kobo Libra 2/H2O/Colour · BOOX Go 7, Page, Leaf 2 |
+| 7.8–8인치 | 1404×1872 / 1440×1920 | Supernote Nomad, A6 X · Kobo Sage, Forma |
+| 10–11인치 | 1404×1872 | Supernote A5 X · BOOX Note Air, Go 10.3 · Kobo Elipsa 2E |
+| | 1860×2480 / 1920×2560 / 1986×2648 | Kindle Scribe · Supernote Manta · Kindle Scribe 3 / Scribe Colorsoft |
+| 13인치 | 2400×3200 | BOOX Note Max |
+
+그 밖에 iPad 11"/13", 화면 비율(3:4, 2:3, 3:5, 9:16, A4), 직접 입력(가로×세로). 같은 해상도라도 회사별로 항목이 나뉘어 있어서, 고르면 그 기기에 맞는 형식이 자동으로 정해집니다.
 
 ### Kindle에서 전체 화면으로 보기
 Kindle은 USB로 넣은 EPUB·CBZ를 열지 못하고, PDF는 자체 여백을 붙여 보여 줍니다.
@@ -50,7 +64,7 @@ Kindle은 USB로 넣은 EPUB·CBZ를 열지 못하고, PDF는 자체 여백을 �
 ### Xteink X4 (0.8)
 - 기기를 **Xteink X4**로 고르면 저장 형식이 Xteink 전용 형식으로 자동 선택됩니다. 페이지를 미리 화면용으로 만들어 두기 때문에 EPUB·CBZ보다 넘김이 훨씬 빠릅니다 (EPUB은 기기가 페이지마다 그림을 직접 풀어 그려서 느림)
 - **회색 4단계**(기본 켜짐, 0.8.3): `.xtch`로 저장해 글씨 가장자리가 매끄럽고 선명합니다. 끄면 흑백 `.xtc` (넘김이 가장 빠름, 글씨는 거침)
-- **작은 화면 기기**(0.10): 화면 폭이 3인치 이하인 기기(Xteink X4, BOOX Palma)는 아래의 칸 단위 읽기를 씁니다. 글씨 기준은 실제 크기(약 1.75mm)로 맞춰서 X4는 15px, Palma는 약 21px이 됩니다
+- **작은 화면 기기**(0.10): 화면 폭이 3인치 이하인 기기(Xteink X3·X4, BOOX Palma)는 아래의 칸 단위 읽기를 씁니다. 글씨 기준은 실제 크기(약 1.75mm)로 맞춰서 X4는 15px, Palma는 약 21px이 됩니다
 - **칸 단위로 크게 읽기**(기본 켜짐, 0.9.5): 기기를 세로로 든 채 읽습니다. 페이지의 칸(패널)을 흰 여백으로 찾고, macOS 글자 인식(Vision, 한·일·중·영)으로 칸마다 대사 글씨 크기를 잽니다. 한 글자가 화면에서 15px 이상으로 보이는 동안은 여러 칸을 나란히 또는 위아래로 한 화면에 담고, 작은 칸에 작은 글씨가 많으면 그 칸만 따로 최대 2.2배로 키워 보여줍니다. 큰 칸은 자르지 않습니다. 길고 납작한 칸은 글씨가 작아지므로 말풍선 사이(가장 빈 세로줄)를 잘라 대화 단위로 나눠 보여줍니다 (0.9.7). 칸을 찾기 어려운 페이지는 겹치는 4등분으로 나눕니다. 표지(첫 페이지)와 대사 없는 큰 그림(속표지, 한 장짜리 그림)은 나누지 않고 한 화면에 그대로 넣습니다
 - **먼저 페이지 전체도 보여주기**(0.8.3부터 기본 꺼짐): 띠 앞에 페이지 전체를 한 번 넣습니다
 - 미리보기의 **기기에서 보기**는 Xteink 형식일 때 기기에 찍히는 점 그대로 보여줍니다
@@ -76,7 +90,7 @@ Kindle은 USB로 넣은 EPUB·CBZ를 열지 못하고, PDF는 자체 여백을 �
 - **Supernote**: PDF 또는 EPUB (Supernote는 CBZ를 읽지 못합니다)
 - **Kindle**: Kindle 형식(AZW3). PDF도 되지만 Kindle이 여백을 붙입니다
 - **Kobo / BOOX**: CBZ
-- **Xteink X4**: XTC (Xteink 전용 형식)
+- **Xteink X3 / X4**: XTC (Xteink 전용 형식)
 
 ## 앱스토어
 

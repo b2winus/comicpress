@@ -118,7 +118,7 @@ enum CLI {
             case "--lang":
                 if let l = AppLanguage(rawValue: next() ?? "") { L10n.current = l.resolved }
             case "--list-presets":
-                for p in DevicePreset.all { print("\(p.id)\t\(p.width)x\(p.height)\t\(p.name)") }
+                for p in DevicePreset.all { print("\(p.id)\t\(p.width)x\(p.height)\t\(p.devices.isEmpty ? p.name : p.devices)") }
                 return 0
             default: inputs.append(URL(fileURLWithPath: a))
             }
