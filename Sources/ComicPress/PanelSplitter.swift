@@ -54,10 +54,26 @@ enum PanelSplitter {
         return runs(content, minLen: minContent)
     }
 
+    /// Median grey of the page's outer edge: its paper (or dark background) colour.
+    static func pageBackground(lum: [UInt8], width w: Int, height h: Int) -> Int {
+        let m = max(2, min(w, h) / 50)
+        var hist = [Int](repeating: 0, count: 256), n = 0
+        for y in 0..<h {
+            let edgeRow = y < m || y >= h - m
+            for x in 0..<w where edgeRow || x < m || x >= w - m { hist[Int(lum[y * w + x])] += 1; n += 1 }
+        }
+        var acc = 0
+        for v in 0..<256 { acc += hist[v]; if acc * 2 >= n { return v } }
+        return 255
+    }
+
     /// Panels per tier, in reading order.
     static func panels(lum: [UInt8], width w: Int, height h: Int, rtl: Bool) -> [[Rect]] {
         guard w > 8, h > 8 else { return [] }
-        let ink = lum.map { $0 < 160 }
+        // Ink is whatever differs from the page background. Most pages are white paper with
+        // white gutters, but some (flashbacks, some scans) have dark gutters around the panels.
+        let bg = pageBackground(lum: lum, width: w, height: h)
+        let ink: [Bool] = bg < 128 ? lum.map { abs(Int($0) - bg) > 40 } : lum.map { $0 < 160 }
         func rowInk(_ y0: Int, _ y1: Int, _ x0: Int, _ x1: Int) -> [Double] {
             (y0..<y1).map { y in
                 var n = 0
@@ -81,7 +97,19 @@ enum PanelSplitter {
                 // Tighten the panel to its own content height.
                 let rows = contentRuns(rowInk(y0, y1, x0, x1), minContent: 2, minGap: 2)
                 let ty0 = y0 + (rows.first?.0 ?? 0), ty1 = y0 + (rows.last?.1 ?? (y1 - y0))
-                tier.append(Rect(x0: Double(x0), y0: Double(ty0), x1: Double(x1), y1: Double(ty1)))
+                // A column can hold panels stacked on gutters of their own: split it again.
+                let sub = ty1 - ty0 > h * 15 / 100
+                    ? contentRuns(rowInk(ty0, ty1, x0, x1), minContent: Int(Double(h) * 0.04), minGap: max(2, Int(Double(h) * 0.006)))
+                    : []
+                if sub.count > 1 {
+                    for (a, b) in sub {
+                        let cc = contentRuns(colInk(ty0 + a, ty0 + b, x0, x1), minContent: 2, minGap: 2)
+                        let sx0 = x0 + (cc.first?.0 ?? 0), sx1 = x0 + (cc.last?.1 ?? (x1 - x0))
+                        tier.append(Rect(x0: Double(sx0), y0: Double(ty0 + a), x1: Double(sx1), y1: Double(ty0 + b)))
+                    }
+                } else {
+                    tier.append(Rect(x0: Double(x0), y0: Double(ty0), x1: Double(x1), y1: Double(ty1)))
+                }
             }
             if !tier.isEmpty { result.append(rtl ? Array(tier.reversed()) : tier) }
         }
@@ -313,7 +341,15 @@ enum PanelSplitter {
                 }
             }
         }
-        if found.isEmpty { found = textGlyphBoxes(lum: lum, width: w, height: h) }
+        // Small or rough scans: Vision can miss whole balloons. Lettering the glyph heuristic
+        // finds outside every Vision box is added too (a glyph's longer side ≈ one letter,
+        // since a Korean syllable can fall apart into separate strokes).
+        for var g in textGlyphBoxes(lum: lum, width: w, height: h) {
+            let cx = (g.x0 + g.x1) / 2, cy = (g.y0 + g.y1) / 2
+            guard !found.contains(where: { cx >= $0.x0 - 2 && cx <= $0.x1 + 2 && cy >= $0.y0 - 2 && cy <= $0.y1 + 2 }) else { continue }
+            g.letter = max(g.w, g.h)
+            found.append(g)
+        }
         return found
     }
 
