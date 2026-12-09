@@ -41,7 +41,7 @@ struct DevicePreset: Identifiable, Hashable {
     }
 
     let id: String
-    /// Short menu label, such as "Kindle" or "Kobo Colour".
+    /// Menu label: the model line-up, such as "Kobo Clara BW / 2E".
     let name: String
     /// The readers that share this screen, shown under the menu.
     var devices: String = ""
@@ -87,61 +87,61 @@ struct DevicePreset: Identifiable, Hashable {
         // Under 5": a whole page is too small, so these read panel by panel.
         .init(id: "xteink-x3", name: "Xteink X3", devices: "Xteink X3 (2026)",
               width: 528, height: 792, group: .pocket, brand: .xteink, inches: 3.7),
-        .init(id: "xteink-x4", name: "Xteink X4", devices: "Xteink X4, X4 Pro",
+        .init(id: "xteink-x4", name: "Xteink X4 / X4 Pro", devices: "Xteink X4, X4 Pro",
               width: 480, height: 800, group: .pocket, brand: .xteink, inches: 4.3),
 
         // Tall, narrow 6.1" screens: also panel by panel.
-        .init(id: "boox-palma", name: "BOOX Palma", devices: "BOOX Palma, Palma 2, Palma 2 Pro, Palma 3 (2026)",
+        .init(id: "boox-palma", name: "BOOX Palma / Palma 2 / Palma 3", devices: "BOOX Palma, Palma 2, Palma 2 Pro, Palma 3 (2026)",
               width: 824, height: 1648, group: .phone, brand: .boox, inches: 6.13),
 
         // 6"
-        .init(id: "kindle-basic", name: "Kindle", devices: "Kindle (2022, 2024), Kindle Paperwhite 10th gen (2018)",
+        .init(id: "kindle-basic", name: "Kindle (2022, 2024) / Paperwhite 10", devices: "Kindle (2022, 2024), Kindle Paperwhite 10th gen (2018)",
               width: 1072, height: 1448, group: .six, brand: .kindle, inches: 6),
-        .init(id: "kobo-clara", name: "Kobo", devices: "Kobo Clara BW, Clara 2E",
+        .init(id: "kobo-clara", name: "Kobo Clara BW / 2E", devices: "Kobo Clara BW, Clara 2E",
               width: 1072, height: 1448, group: .six, brand: .kobo, inches: 6),
-        .init(id: "kobo-clara-colour", name: "Kobo Colour", devices: "Kobo Clara Colour",
+        .init(id: "kobo-clara-colour", name: "Kobo Clara Colour", devices: "Kobo Clara Colour",
               width: 1072, height: 1448, group: .six, brand: .kobo, inches: 6, color: true),
-        .init(id: "boox-go6", name: "BOOX", devices: "BOOX Go 6, Poke 5",
+        .init(id: "boox-go6", name: "BOOX Go 6 / Poke 5", devices: "BOOX Go 6, Poke 5",
               width: 1072, height: 1448, group: .six, brand: .boox, inches: 6),
 
         // 6.8–7"
-        .init(id: "kindle-pw11", name: "Kindle Paperwhite 11th gen", devices: "Kindle Paperwhite 11th gen (2021, 6.8\"), Signature Edition",
+        .init(id: "kindle-pw11", name: "Kindle Paperwhite 11 (2021)", devices: "Kindle Paperwhite 11th gen (2021, 6.8\"), Signature Edition",
               width: 1236, height: 1648, group: .seven, brand: .kindle, inches: 6.8),
-        .init(id: "kindle-pw12", name: "Kindle Paperwhite 12th gen", devices: "Kindle Paperwhite 12th gen (2024), Signature Edition",
+        .init(id: "kindle-pw12", name: "Kindle Paperwhite 12 (2024)", devices: "Kindle Paperwhite 12th gen (2024), Signature Edition",
               width: 1272, height: 1696, group: .seven, brand: .kindle, inches: 7),
         .init(id: "kindle-colorsoft", name: "Kindle Colorsoft", devices: "Kindle Colorsoft (2024, 2025)",
               width: 1272, height: 1696, group: .seven, brand: .kindle, inches: 7, color: true),
         .init(id: "kindle-oasis", name: "Kindle Oasis", devices: "Kindle Oasis (2017, 2019)",
               width: 1264, height: 1680, group: .seven, brand: .kindle, inches: 7),
-        .init(id: "kobo-libra", name: "Kobo", devices: "Kobo Libra 2, Libra H2O",
+        .init(id: "kobo-libra", name: "Kobo Libra 2 / H2O", devices: "Kobo Libra 2, Libra H2O",
               width: 1264, height: 1680, group: .seven, brand: .kobo, inches: 7),
-        .init(id: "kobo-libra-colour", name: "Kobo Colour", devices: "Kobo Libra Colour",
+        .init(id: "kobo-libra-colour", name: "Kobo Libra Colour", devices: "Kobo Libra Colour",
               width: 1264, height: 1680, group: .seven, brand: .kobo, inches: 7, color: true),
-        .init(id: "boox-page", name: "BOOX", devices: "BOOX Go 7, Page, Leaf 2",
+        .init(id: "boox-page", name: "BOOX Go 7 / Page / Leaf 2", devices: "BOOX Go 7, Page, Leaf 2",
               width: 1264, height: 1680, group: .seven, brand: .boox, inches: 7),
 
         // 7.8–8"
-        .init(id: "sn-nomad", name: "Supernote", devices: "Supernote Nomad (A6 X2), A6 X",
+        .init(id: "sn-nomad", name: "Supernote Nomad / A6 X", devices: "Supernote Nomad (A6 X2), A6 X",
               width: 1404, height: 1872, group: .eight, brand: .supernote, inches: 7.8),
-        .init(id: "kobo-sage", name: "Kobo", devices: "Kobo Sage, Forma",
+        .init(id: "kobo-sage", name: "Kobo Sage / Forma", devices: "Kobo Sage, Forma",
               width: 1440, height: 1920, group: .eight, brand: .kobo, inches: 8),
 
         // 10–11"
-        .init(id: "sn-a5x", name: "Supernote", devices: "Supernote A5 X",
+        .init(id: "sn-a5x", name: "Supernote A5 X", devices: "Supernote A5 X",
               width: 1404, height: 1872, group: .ten, brand: .supernote, inches: 10.3),
-        .init(id: "boox-noteair", name: "BOOX", devices: "BOOX Note Air, Go 10.3",
+        .init(id: "boox-noteair", name: "BOOX Note Air / Go 10.3", devices: "BOOX Note Air, Go 10.3",
               width: 1404, height: 1872, group: .ten, brand: .boox, inches: 10.3),
-        .init(id: "kobo-elipsa", name: "Kobo", devices: "Kobo Elipsa 2E",
+        .init(id: "kobo-elipsa", name: "Kobo Elipsa 2E", devices: "Kobo Elipsa 2E",
               width: 1404, height: 1872, group: .ten, brand: .kobo, inches: 10.3),
-        .init(id: "kindle-scribe", name: "Kindle Scribe", devices: "Kindle Scribe (2022, 2024)",
+        .init(id: "kindle-scribe", name: "Kindle Scribe (2022, 2024)", devices: "Kindle Scribe (2022, 2024)",
               width: 1860, height: 2480, group: .ten, brand: .kindle, inches: 10.2),
-        .init(id: "sn-manta", name: "Supernote Manta", devices: "Supernote Manta (A5 X2)",
+        .init(id: "sn-manta", name: "Supernote Manta (A5 X2)", devices: "Supernote Manta (A5 X2)",
               width: 1920, height: 2560, group: .ten, brand: .supernote, inches: 10.7),
-        .init(id: "kindle-scribe3", name: "Kindle Scribe", devices: "Kindle Scribe 3, Scribe Colorsoft (2025)",
+        .init(id: "kindle-scribe3", name: "Kindle Scribe 3 / Scribe Colorsoft", devices: "Kindle Scribe 3, Scribe Colorsoft (2025)",
               width: 1986, height: 2648, group: .ten, brand: .kindle, inches: 11),
 
         // 13"
-        .init(id: "boox-notemax", name: "BOOX", devices: "BOOX Note Max",
+        .init(id: "boox-notemax", name: "BOOX Note Max", devices: "BOOX Note Max",
               width: 2400, height: 3200, group: .thirteen, brand: .boox, inches: 13.3),
 
         // Tablets

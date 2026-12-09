@@ -18,6 +18,8 @@ enum PanelSplitter {
     struct Rect { var x0, y0, x1, y1: Double
         /// For lettering: estimated size of one letter (0 = unknown, use the box).
         var letter = 0.0
+        /// For lettering: a single glyph from the shape heuristic rather than a recognised line.
+        var glyph = false
         var w: Double { x1 - x0 }
         var h: Double { y1 - y0 }
         func union(_ o: Rect) -> Rect { Rect(x0: min(x0, o.x0), y0: min(y0, o.y0), x1: max(x1, o.x1), y1: max(y1, o.y1)) }
@@ -180,7 +182,8 @@ enum PanelSplitter {
     // MARK: Whole images
 
     /// True when the page is one big picture with (almost) no dialogue, such as a title page
-    /// or a splash illustration. Those stay whole on small screens instead of being cut up.
+    /// or a splash illustration, even with a title, a caption or a short balloon on it. Those
+    /// stay whole on small screens instead of being cut up.
     /// A big picture is one panel filling most of the page with no straight frame lines
     /// inside; dialogue is found as clusters of small dark glyphs on white (speech balloons,
     /// caption boxes). Loud sound effects are big and don't count as dialogue.
@@ -195,9 +198,12 @@ enum PanelSplitter {
                    + frameLines(lum: lum, width: w, height: h, transposed: true)
         guard frames <= 2 else { return false }
         if let letters {
-            // Dialogue: lines of normal-sized lettering (big sound effects don't count).
-            let dialogue = letters.filter { letterSize($0) < 0.04 * Double(h) }.count
-            if dialogue > 2 { return false }
+            // Dialogue: lines of normal-sized lettering (big titles and sound effects don't
+            // count). A little is fine (a title, a caption, one short balloon); about six
+            // loose glyphs make one line.
+            let small = letters.filter { letterSize($0) < 0.04 * Double(h) }
+            let lines = Double(small.filter { !$0.glyph }.count) + Double(small.filter { $0.glyph }.count) / 6
+            return lines <= 3
         }
         return textGlyphs(lum: lum, width: w, height: h) <= 2
     }
@@ -348,6 +354,7 @@ enum PanelSplitter {
             let cx = (g.x0 + g.x1) / 2, cy = (g.y0 + g.y1) / 2
             guard !found.contains(where: { cx >= $0.x0 - 2 && cx <= $0.x1 + 2 && cy >= $0.y0 - 2 && cy <= $0.y1 + 2 }) else { continue }
             g.letter = max(g.w, g.h)
+            g.glyph = true
             found.append(g)
         }
         return found
