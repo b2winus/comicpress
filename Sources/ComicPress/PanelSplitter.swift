@@ -323,7 +323,8 @@ enum PanelSplitter {
 
     // MARK: Text-aware screens
 
-    /// Letters are shown at least this tall (screen pixels) when the panel allows.
+    /// Letters are shown at least this tall (screen pixels) when the panel allows; the default
+    /// suits the Xteink X4 (217 ppi), sharper screens pass their own (`letterTargetPixels`).
     static let letterTarget = 15.0
     /// Panels with lettering may be enlarged up to this (relative to the whole page on screen).
     static let maxTextZoom = 2.2
@@ -335,7 +336,8 @@ enum PanelSplitter {
     /// enlarged up to `maxTextZoom`. Panels without lettering only need to show as big as on
     /// the whole page.
     static func textScreens(lum: [UInt8], width w: Int, height h: Int, rtl: Bool,
-                            screen: (Double, Double), letters: [Rect], gap: Double = 10) -> [Screen] {
+                            screen: (Double, Double), letters: [Rect], letterTarget: Double = PanelSplitter.letterTarget,
+                            gap: Double = 10) -> [Screen] {
         let W = Double(w), H = Double(h)
         let (sw, sh) = screen
         let base = min(sw / W, sh / H)
@@ -348,7 +350,7 @@ enum PanelSplitter {
         }
         struct Panel {
             var rect: Rect; var tier: Int; var need = 0.0; var hasText = false
-            init(rect r: Rect, tier: Int, letters: [Rect], pageHeight H: Double) {
+            init(rect r: Rect, tier: Int, letters: [Rect], pageHeight H: Double, target: Double) {
                 rect = r
                 self.tier = tier
                 let inside = letters.filter { b in
@@ -358,7 +360,7 @@ enum PanelSplitter {
                 // Smallish lettering decides (the lower quartile), so big sound effects don't.
                 let sizes = inside.map(PanelSplitter.letterSize).filter { $0 < 0.06 * H }.sorted()
                 if !sizes.isEmpty {
-                    need = PanelSplitter.letterTarget / sizes[sizes.count / 4]
+                    need = target / sizes[sizes.count / 4]
                     hasText = true
                 }
             }
@@ -381,7 +383,7 @@ enum PanelSplitter {
             for p in tier {
                 let r = Rect(x0: max(0, p.x0 - padX), y0: max(0, p.y0 - padY),
                              x1: min(W, p.x1 + padX), y1: min(H, p.y1 + padY))
-                let whole = Panel(rect: r, tier: t, letters: letters, pageHeight: H)
+                let whole = Panel(rect: r, tier: t, letters: letters, pageHeight: H, target: letterTarget)
                 // A long flat strip whose lettering would show too small on its own is read in
                 // parts cut between its speech balloons (first-read part first). Big panels stay whole.
                 let alone = min(sw / r.w, sh / r.h, maxTextZoom * base)
@@ -391,7 +393,7 @@ enum PanelSplitter {
                     if rtl { cuts.reverse() }
                     // Parts never share a row, so each is stacked under the previous one.
                     for (k, c) in cuts.enumerated() {
-                        list.append(Panel(rect: c, tier: t * 100 + k + 1, letters: letters, pageHeight: H))
+                        list.append(Panel(rect: c, tier: t * 100 + k + 1, letters: letters, pageHeight: H, target: letterTarget))
                     }
                 } else {
                     list.append(whole)

@@ -318,7 +318,7 @@ enum ImageProcessor {
             pages = out
         }
 
-        // 6b. Small screens (Xteink X4): read upright, panel by panel. Lettering is found with
+        // 6b. Small screens (Xteink X4, BOOX Palma): read upright, panel by panel. Lettering is found with
         // text recognition; panels share a screen while their lettering stays readable, a small
         // panel full of small lettering gets a screen of its own, and no panel is cut.
         var wholePage = Set<Int>()   // pieces and overviews: shown whole, never trimmed to fill
@@ -345,7 +345,8 @@ enum ImageProcessor {
                 }
                 let screens = PanelSplitter.textScreens(lum: lum, width: sample.width, height: sample.height,
                                                         rtl: settings.readingDirection == .rtl,
-                                                        screen: (sw, sh), letters: letters)
+                                                        screen: (sw, sh), letters: letters,
+                                                        letterTarget: settings.letterTargetPixels)
                 guard screens.count > 1 else { out.append(p); continue }
                 if settings.stripOverviewPage { wholePage.insert(out.count); out.append(p) }
                 let fx = Double(e.width) / Double(sample.width), fy = Double(e.height) / Double(sample.height)

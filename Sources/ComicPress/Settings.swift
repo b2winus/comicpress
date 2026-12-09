@@ -38,6 +38,18 @@ struct DevicePreset: Identifiable, Hashable {
     let width: Int
     let height: Int
     let group: Group
+    /// Screen diagonal in inches, where known (decides panel-by-panel reading and text size).
+    var inches: Double = 0
+
+    /// Pixels per inch, if the screen size is known.
+    var ppi: Double? { inches > 0 ? (Double(width * width + height * height)).squareRoot() / inches : nil }
+
+    /// Narrow screens (under 3 inches wide, such as the Xteink X4 and BOOX Palma) show a whole
+    /// comic page too small to read, so they read panel by panel.
+    var isSmallScreen: Bool {
+        if let ppi { return Double(min(width, height)) / ppi <= 3.0 }
+        return min(width, height) <= 600
+    }
 
     /// Colour screens (tablets, Kindle Colorsoft, Kobo Colour models); the rest are e-ink greys.
     var isColorScreen: Bool {
@@ -75,14 +87,14 @@ struct DevicePreset: Identifiable, Hashable {
         .init(id: "kobo-elipsa", name: "Kobo Elipsa 2E", width: 1404, height: 1872, group: .kobo),
 
         // BOOX
-        .init(id: "boox-palma", name: "BOOX Palma / Palma 2", width: 824, height: 1648, group: .boox),
+        .init(id: "boox-palma", name: "BOOX Palma / Palma 2", width: 824, height: 1648, group: .boox, inches: 6.13),
         .init(id: "boox-go6", name: "BOOX Go 6 / Poke 5", width: 1072, height: 1448, group: .boox),
         .init(id: "boox-page", name: "BOOX Go 7 / Page / Leaf", width: 1264, height: 1680, group: .boox),
         .init(id: "boox-noteair", name: "BOOX Go 10.3 / Note Air (10.3\")", width: 1404, height: 1872, group: .boox),
         .init(id: "boox-notemax", name: "BOOX Note Max (13.3\")", width: 2400, height: 3200, group: .boox),
 
         // Small readers
-        .init(id: "xteink-x4", name: "Xteink X4 / X4 Pro (4.3\")", width: 480, height: 800, group: .small),
+        .init(id: "xteink-x4", name: "Xteink X4 / X4 Pro (4.3\")", width: 480, height: 800, group: .small, inches: 4.3),
 
         // Tablets
         .init(id: "ipad-11", name: "iPad Air / Pro 11\"", width: 1668, height: 2388, group: .tablet),
@@ -317,7 +329,16 @@ struct ProcessingSettings: Codable, Equatable {
     var outputExtension: String? {
         exportFormat == .xtc && xtcGray ? "xtch" : exportFormat.fileExtension
     }
-    var isSmallScreen: Bool { min(targetWidth, targetHeight) <= 600 }
+    var isSmallScreen: Bool {
+        presetID == DevicePreset.customID ? min(targetWidth, targetHeight) <= 600 : DevicePreset.preset(id: presetID).isSmallScreen
+    }
+
+    /// Smallest letter height in screen pixels when reading panel by panel: about 1.75 mm,
+    /// which is 15 px on the Xteink X4 (217 ppi) and about 21 px on the BOOX Palma (300 ppi).
+    var letterTargetPixels: Double {
+        guard presetID != DevicePreset.customID, let ppi = DevicePreset.preset(id: presetID).ppi else { return 15 }
+        return 15 * ppi / 217
+    }
 
     var targetHeight: Int {
         presetID == DevicePreset.customID ? max(100, customHeight) : DevicePreset.preset(id: presetID).height

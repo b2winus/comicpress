@@ -569,7 +569,7 @@ struct OptionsPanel: View {
                         ForEach(ReadingDirection.allCases) { Text($0.label).tag($0) }
                     }
                 }
-                // Only for small screens such as the Xteink X4.
+                // Only for small screens such as the Xteink X4 and BOOX Palma.
                 if model.settings.isSmallScreen {
                     VStack(alignment: .leading, spacing: 4) {
                         Toggle(L("Read panel by panel"), isOn: $model.settings.smallScreenStrips)
@@ -606,7 +606,7 @@ struct OptionsPanel: View {
                             .font(.caption).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                } else if model.settings.isSmallScreen {
+                } else if preset.group == .small {
                     Text(L("On a small reader, pictures in EPUB, CBZ or PDF are decoded by the reader on every new page, so page turns are slow. The Xteink format is ready to show and turns fastest."))
                         .font(.caption).foregroundStyle(.orange)
                         .fixedSize(horizontal: false, vertical: true)
