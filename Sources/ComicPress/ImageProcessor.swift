@@ -690,18 +690,41 @@ enum ImageProcessor {
 
     // MARK: Deskew (projection profile on dark pixels)
 
-    static func detectSkew(_ px: PixelSample, maxAngle: Double = 5) -> Double {
+    /// Tilt of a scanned page in degrees (0 = leave it alone).
+    ///
+    /// Only a real scanner tilt is corrected: it turns horizontal and vertical lines by the
+    /// same angle, so the row and column profiles must agree. Slanted panels, speed lines or
+    /// a tilted drawing sharpen only one of them and are left alone. A two-page spread is
+    /// measured per half; when the halves disagree (the book's spine curves them opposite
+    /// ways) nothing is rotated.
+    static func detectSkew(_ px: PixelSample, maxAngle: Double = 3) -> Double {
         let w = px.width, h = px.height
         let lum = px.luminance()
+        if w > h * 11 / 10 {
+            let r = skewAngle(lum: lum, width: w, x0: w / 2, x1: w, height: h, maxAngle: maxAngle)
+            let l = skewAngle(lum: lum, width: w, x0: 0, x1: w / 2, height: h, maxAngle: maxAngle)
+            if r == 0 && l == 0 { return 0 }
+            guard abs(r - l) <= 0.3 else { return 0 }
+            let a = (r + l) / 2
+            return abs(a) < 0.15 ? 0 : (a * 100).rounded() / 100
+        }
+        let a = skewAngle(lum: lum, width: w, x0: 0, x1: w, height: h, maxAngle: maxAngle)
+        return abs(a) < 0.15 ? 0 : a
+    }
+
+    /// Projection-profile tilt of the columns x0..<x1 (dark pixels only).
+    private static func skewAngle(lum: [UInt8], width w: Int, x0: Int, x1: Int, height h: Int,
+                                  maxAngle: Double) -> Double {
+        let pw = x1 - x0
         var xs: [Float] = []
         var ys: [Float] = []
-        xs.reserveCapacity(w * h / 8)
-        ys.reserveCapacity(w * h / 8)
+        xs.reserveCapacity(pw * h / 8)
+        ys.reserveCapacity(pw * h / 8)
         // Skip a 2% frame so scanner edges do not dominate.
-        let mx = w / 50, my = h / 50
+        let mx = pw / 50, my = h / 50
         for y in my..<(h - my) {
-            for x in mx..<(w - mx) where lum[y * w + x] < 110 {
-                xs.append(Float(x)); ys.append(Float(y))
+            for x in (x0 + mx)..<(x1 - mx) where lum[y * w + x] < 110 {
+                xs.append(Float(x - x0)); ys.append(Float(y))
             }
         }
         guard xs.count > 500 else { return 0 }
@@ -710,10 +733,13 @@ enum ImageProcessor {
             xs = stride(from: 0, to: xs.count, by: step).map { xs[$0] }
             ys = stride(from: 0, to: ys.count, by: step).map { ys[$0] }
         }
-        let offset = (w + h) * 2
+        let offset = (pw + h) * 2
         let binCount = offset * 2 + 2
 
-        func score(_ deg: Double) -> Double {
+        var cache: [Int: (rows: Double, cols: Double)] = [:]
+        func score(_ deg: Double) -> (rows: Double, cols: Double) {
+            let key = Int((deg * 1000).rounded())
+            if let c = cache[key] { return c }
             let a = deg * .pi / 180
             let c = Float(cos(a)), s = Float(sin(a))
             var rows = [Int32](repeating: 0, count: binCount)
@@ -728,27 +754,33 @@ enum ImageProcessor {
                     }
                 }
             }
-            var sum = 0.0
-            for v in rows where v > 0 { sum += Double(v) * Double(v) }
-            for v in cols where v > 0 { sum += Double(v) * Double(v) }
-            return sum
+            var r = 0.0, q = 0.0
+            for v in rows where v > 0 { r += Double(v) * Double(v) }
+            for v in cols where v > 0 { q += Double(v) * Double(v) }
+            cache[key] = (r, q)
+            return (r, q)
         }
-
-        var best = 0.0
-        var bestScore = score(0)
-        let base = bestScore
-        for deg in stride(from: -maxAngle, through: maxAngle, by: 0.5) where deg != 0 {
-            let sc = score(deg)
-            if sc > bestScore { bestScore = sc; best = deg }
+        func best(_ f: (Double) -> Double) -> (angle: Double, gain: Double) {
+            let base = f(0)
+            var bestAngle = 0.0, bestScore = base
+            for deg in stride(from: -maxAngle, through: maxAngle, by: 0.5) where deg != 0 {
+                let sc = f(deg)
+                if sc > bestScore { bestScore = sc; bestAngle = deg }
+            }
+            let coarse = bestAngle
+            for deg in stride(from: coarse - 0.5, through: coarse + 0.5, by: 0.05) {
+                let sc = f(deg)
+                if sc > bestScore { bestScore = sc; bestAngle = deg }
+            }
+            return (bestAngle, bestScore / max(1, base))
         }
-        let coarse = best
-        for deg in stride(from: coarse - 0.5, through: coarse + 0.5, by: 0.05) {
-            let sc = score(deg)
-            if sc > bestScore { bestScore = sc; best = deg }
-        }
-        // Only correct when the improvement is clear and the angle is meaningful.
-        if abs(best) < 0.1 || bestScore < base * 1.01 { return 0 }
-        return (best * 100).rounded() / 100
+        let both = best { let s = score($0); return s.rows + s.cols }
+        guard abs(both.angle) >= 0.1, both.gain >= 1.01 else { return 0 }
+        let byRows = best { score($0).rows }.angle
+        let byCols = best { score($0).cols }.angle
+        // Horizontal and vertical lines must agree, or the "tilt" is in the artwork.
+        guard abs(byRows - byCols) <= 0.3, abs(byRows - both.angle) <= 0.3 else { return 0 }
+        return (both.angle * 100).rounded() / 100
     }
 
     // MARK: Auto crop
