@@ -164,7 +164,13 @@ enum Importer {
     static let zipExtensions: Set<String> = ["cbz", "zip"]
     static let tarExtensions: Set<String> = ["cbr", "rar", "cb7", "7z", "cbt", "tar"]
 
+    /// Scratch space of this process only, so two conversions running at once (the app and the
+    /// command line, or two command lines) never delete each other's files.
     static var tempRoot: URL {
+        sharedTemp.appendingPathComponent("p\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
+    }
+
+    private static var sharedTemp: URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("ComicPress", isDirectory: true)
     }
 
@@ -302,8 +308,18 @@ enum Importer {
         }
     }
 
+    /// Removes this process's scratch space, and any left behind by processes that have ended.
     static func cleanTemp() {
-        try? FileManager.default.removeItem(at: tempRoot)
+        let fm = FileManager.default
+        try? fm.removeItem(at: tempRoot)
+        for url in (try? fm.contentsOfDirectory(at: sharedTemp, includingPropertiesForKeys: nil)) ?? [] {
+            let name = url.lastPathComponent
+            if name.hasPrefix("p"), let pid = Int32(name.dropFirst()) {
+                if kill(pid, 0) != 0 && errno == ESRCH { try? fm.removeItem(at: url) }
+            } else {
+                try? fm.removeItem(at: url)   // from older versions
+            }
+        }
     }
 
     // MARK: EPUB
