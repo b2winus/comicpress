@@ -58,7 +58,7 @@ struct ComicPressApp: App {
 
 /// Headless mode, handy for batch jobs and testing:
 ///   ComicPress --convert <files/folders…> --out <dir> [--preset sn-manta] [--format cbz|epub|kepub|pdf|kindle|mobi|xtc|folder] [--no-strips] [--overview] [--bw] [--no-ai]
-///                        [--ltr] [--color] [--no-deskew] [--no-crop] [--no-split]
+///                        [--ltr] [--color] [--no-deskew] [--no-crop] [--no-scan-cleanup] [--no-split]
 ///                        [--naming title|seriesVolume|original] [--title t] [--series s] [--volume n] [--writer w]
 ///                        [--lang en|ko|ja|zh|fr|es]   (language of messages)
 ///                        [--fetch anilist|mangadex|kakao|googleBooks] (kakao: KAKAO_REST_API_KEY) [--cover-mode replace|prepend|keep]
@@ -90,6 +90,7 @@ enum CLI {
             case "--gray": settings.colorMode = .grayscale
             case "--no-deskew": settings.deskew = false
             case "--no-crop": settings.autoCrop = false
+            case "--no-scan-cleanup": settings.cleanScanMarks = false
             case "--no-split": settings.spreadMode = .keep
             case "--spreads": settings.spreadMode = SpreadMode(rawValue: next() ?? "") ?? settings.spreadMode
             case "--no-sort-title": settings.kindleSortTitle = false

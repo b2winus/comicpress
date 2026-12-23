@@ -324,6 +324,8 @@ struct ProcessingSettings: Codable, Equatable {
 
     var deskew: Bool = true
     var autoCrop: Bool = true
+    /// The crop also removes slanted scanner borders, page numbers, stamps and dust (ScanCleanup).
+    var cleanScanMarks: Bool = true
     var cropMarginPercent: Double = 1.0
     var whiteBalance: Bool = true
     var autoLevels: Bool = true
@@ -417,6 +419,7 @@ struct ProcessingSettings: Codable, Equatable {
         allowUpscale = v(.allowUpscale, d.allowUpscale)
         deskew = v(.deskew, d.deskew)
         autoCrop = v(.autoCrop, d.autoCrop)
+        cleanScanMarks = v(.cleanScanMarks, d.cleanScanMarks)
         cropMarginPercent = v(.cropMarginPercent, d.cropMarginPercent)
         whiteBalance = v(.whiteBalance, d.whiteBalance)
         autoLevels = v(.autoLevels, d.autoLevels)

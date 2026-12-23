@@ -253,7 +253,7 @@ final class AppModel: ObservableObject {
         let bookID = primaryBookID
         let allPages = previewPages
         let isFirstPage = pageIndex == 0
-        let profileKey = bookID.map { "\($0)-\(settings.flattenLighting)-\(settings.whiteBalance)-\(settings.autoLevels)-\(settings.autoCrop)" }
+        let profileKey = bookID.map { "\($0)-\(settings.flattenLighting)-\(settings.whiteBalance)-\(settings.autoLevels)-\(settings.autoCrop)-\(settings.cleanScanMarks)" }
         let cachedProfile = profileKey.flatMap { profileCache[$0] }
         isPreviewLoading = true
         previewTask = Task {

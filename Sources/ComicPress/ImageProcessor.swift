@@ -64,6 +64,8 @@ struct ToneProfile {
     /// Typical blank margin of the volume's portrait pages, as fractions of the page
     /// (left, bottom, right, top in Core Image coordinates). Used to crop every page alike.
     var cropInsets: (Double, Double, Double, Double)? = nil
+    /// Marks found at the same place on several pages (page numbers, scanner stamps).
+    var marks: [ScanCleanup.Spot] = []
 
     /// Typical pages move a little toward the volume median, so the whole book looks even.
     /// A page whose ink level is far off was scanned differently (darker/greyer paper, faded ink):
@@ -108,6 +110,8 @@ struct ToneProfile {
         let picks = (0..<n).map { inner[$0 * inner.count / n] }
         var analyses: [ImageProcessor.ColorAnalysis] = []
         var insets: [(Double, Double, Double, Double)] = []
+        var marks: [[ScanCleanup.Spot]] = []
+        var portraits: [CIImage] = []
         let lock = NSLock()
         DispatchQueue.concurrentPerform(iterations: picks.count) { i in
             autoreleasepool {
@@ -118,18 +122,35 @@ struct ToneProfile {
                 if settings.flattenLighting { ci = ImageProcessor.flattenIllumination(ci) }
                 guard let px = ImageProcessor.analysisSample(ci) else { return }
                 let a = ImageProcessor.analyzeColor(px, settings: settings)
-                var inset: (Double, Double, Double, Double)?
                 let e = ci.extent
-                if settings.autoCrop, e.height >= e.width {
-                    // A page with nothing to trim counts as zero margin.
-                    let box = ImageProcessor.detectContentBox(of: ci) ?? e
-                    inset = (Double((box.minX - e.minX) / e.width), Double((box.minY - e.minY) / e.height),
-                             Double((e.maxX - box.maxX) / e.width), Double((e.maxY - box.maxY) / e.height))
+                var page: CIImage?
+                var spots: [ScanCleanup.Spot] = []
+                if settings.autoCrop {
+                    if settings.cleanScanMarks { spots = ImageProcessor.detectContentBox(of: ci, cleanMarks: true)?.spots ?? [] }
+                    // A small copy is enough to measure on, and keeps 12 full pages out of memory.
+                    let s = min(1, 1000 / max(e.width, e.height))
+                    let small = ci.transformed(by: CGAffineTransform(scaleX: s, y: s))
+                    if e.height >= e.width, let cg = ImageProcessor.context.createCGImage(small, from: small.extent.integral) {
+                        page = CIImage(cgImage: cg)
+                    }
                 }
-                lock.lock(); analyses.append(a); if let inset { insets.append(inset) }; lock.unlock()
+                lock.lock(); analyses.append(a); marks.append(spots); if let page { portraits.append(page) }; lock.unlock()
+            }
+        }
+        // Margins are measured once the repeating marks are known, so page numbers do not count.
+        let known = ScanCleanup.repeated(marks)
+        DispatchQueue.concurrentPerform(iterations: portraits.count) { i in
+            autoreleasepool {
+                let e = portraits[i].extent
+                // A page with nothing to trim counts as zero margin.
+                let box = ImageProcessor.detectContentBox(of: portraits[i], cleanMarks: settings.cleanScanMarks, known: known)?.box ?? e
+                let inset = (Double((box.minX - e.minX) / e.width), Double((box.minY - e.minY) / e.height),
+                             Double((e.maxX - box.maxX) / e.width), Double((e.maxY - box.maxY) / e.height))
+                lock.lock(); insets.append(inset); lock.unlock()
             }
         }
         guard var profile = median(analyses) else { return nil }
+        profile.marks = known
         if insets.count >= 3 {
             func med(_ v: [Double]) -> Double { let s = v.sorted(); return s[s.count / 2] }
             profile.cropInsets = (med(insets.map(\.0)), med(insets.map(\.1)), med(insets.map(\.2)), med(insets.map(\.3)))
@@ -277,7 +298,10 @@ enum ImageProcessor {
 
         // 5. Auto crop (analysed on the corrected image) + margin
         var page = img
-        if settings.autoCrop, var box = detectContentBox(of: img) {
+        if settings.autoCrop,
+           let found = detectContentBox(of: img, cleanMarks: settings.cleanScanMarks, tilt: result.deskewAngle,
+                                        known: profile?.marks ?? []) {
+            var box = found.box
             // Crop like the rest of the volume: never more than the volume's typical margin, so a
             // page with a small drawing on lots of white is not blown up larger than its neighbours.
             // (Never less than the page's own blank border either, so no artwork is cut.)
@@ -288,10 +312,13 @@ enum ImageProcessor {
                 let r = min(e.maxX - box.maxX, CGFloat(m.2) * e.width)
                 let t = min(e.maxY - box.maxY, CGFloat(m.3) * e.height)
                 box = CGRect(x: e.minX + l, y: e.minY + b, width: e.width - l - r, height: e.height - b - t)
+                // Scan leftovers go even when they reach further in than the usual margin.
+                box = box.intersection(found.clean)
             }
             let m = settings.cropMarginPercent / 100 * max(box.width, box.height)
             let rect = box.insetBy(dx: -m, dy: -m).intersection(extent0.insetBy(dx: -m, dy: -m)).integral
-            page = img.composited(over: white).cropped(to: rect)
+            // The margin that is put back stays white where the leftovers were.
+            page = img.cropped(to: found.clean).composited(over: white).cropped(to: rect)
             result.cropped = true
         }
 
@@ -486,6 +513,8 @@ enum ImageProcessor {
 
     // MARK: Lighting
 
+    private static let lightingGrid = 128
+
     /// Which way CIBlendKernel.divide divides, checked once on a 1-pixel test.
     private static let divideIsBackgroundOverForeground: Bool = {
         let fg = CIImage(color: CIColor(red: 0.5, green: 0.5, blue: 0.5)).cropped(to: CGRect(x: 0, y: 0, width: 1, height: 1))
@@ -500,11 +529,8 @@ enum ImageProcessor {
     /// Divides the page by a smooth estimate of the paper brightness, so shading from the
     /// scanner or the book's curve becomes as bright as the best-lit paper on the page.
     ///
-    /// The paper level is measured per tile and fitted with a smooth (cubic) surface, robustly:
-    /// tiles clearly darker than the surface are content (grey fills, low-res screentone, black
-    /// areas) and are left out, so such areas keep their tone instead of being bleached.
-    /// Only relative shading is removed (the brightest paper stays as it is, at most 2× lift);
-    /// mapping paper to white is left to the levels step.
+    /// How the shadow is told apart from drawings: see ScanShading. Only relative shading is removed
+    /// (the brightest paper stays as it is); mapping paper to white is left to the levels step.
     static func flattenIllumination(_ img: CIImage) -> CIImage {
         let e = img.extent
         guard e.width >= 32, e.height >= 32 else { return img }
@@ -512,12 +538,12 @@ enum ImageProcessor {
         let small = img.transformed(by: CGAffineTransform(scaleX: s, y: s))
         guard let cg = context.createCGImage(small, from: small.extent.integral),
               let px = PixelSample(cgImage: cg, maxSide: 512),
-              let map = illuminationMap(px, gridSize: 64)
+              let map = illuminationMap(px, gridSize: lightingGrid)
         else { return img }
 
         let bgFull = map.clampedToExtent()
             .transformed(by: CGAffineTransform(translationX: e.minX, y: e.minY)
-                .scaledBy(x: e.width / 64, y: e.height / 64))
+                .scaledBy(x: e.width / CGFloat(lightingGrid), y: e.height / CGFloat(lightingGrid)))
             .cropped(to: e)
         let divided = divideIsBackgroundOverForeground
             ? CIBlendKernel.divide.apply(foreground: bgFull, background: img)
@@ -526,75 +552,15 @@ enum ImageProcessor {
         return out.cropped(to: e).applyingFilter("CIColorClamp")
     }
 
-    /// A gridSize×gridSize gray map of relative paper brightness (0.5…1), or nil when the page
+    /// A gridSize×gridSize gray map of relative paper brightness (0.3…1), or nil when the page
     /// has no measurable shading or too little paper to measure it.
     private static func illuminationMap(_ px: PixelSample, gridSize g: Int) -> CIImage? {
-        let w = px.width, h = px.height
-        let lum = px.luminance()
-        let tile = max(6, max(w, h) / 48)
-        let tx = w / tile, ty = h / tile
-        guard tx >= 6, ty >= 6 else { return nil }
-
-        // Paper level of each tile: 90th percentile of its luminance (screentone counts as paper).
-        var z = [Double](repeating: 0, count: tx * ty)
-        var buf = [UInt8](repeating: 0, count: tile * tile)
-        for j in 0..<ty {
-            for i in 0..<tx {
-                var k = 0
-                for y in (j * tile)..<((j + 1) * tile) {
-                    for x in (i * tile)..<((i + 1) * tile) { buf[k] = lum[y * w + x]; k += 1 }
-                }
-                buf.sort()
-                z[j * tx + i] = Double(buf[k * 9 / 10]) / 255
-            }
-        }
-        // Scan shading (spine shadow, a darker edge or corner) runs across the whole page, so it
-        // is modelled as column profile × row profile. Each profile point is a high percentile
-        // over a full column/row, so grey fills or black panels that cover only part of a column
-        // do not count as shading and keep their tone.
-        func high(_ v: [Double]) -> Double { let s = v.sorted(); return s[min(s.count - 1, s.count * 85 / 100)] }
-        func smooth(_ v: [Double]) -> [Double] {
-            v.indices.map { i in (v[max(0, i - 1)] + 2 * v[i] + v[min(v.count - 1, i + 1)]) / 4 }
-        }
-        // Shading only darkens toward the page edges and changes gradually: dips in the middle of
-        // a profile (a tall grey panel) are filled, and steep drops are limited to 0.12 per tile.
-        func envelope(_ v: [Double]) -> [Double] {
-            let n = v.count
-            var pre = v, suf = v
-            for i in 1..<n { pre[i] = max(pre[i - 1], v[i]) }
-            for i in stride(from: n - 2, through: 0, by: -1) { suf[i] = max(suf[i + 1], v[i]) }
-            var e = (0..<n).map { min(pre[$0], suf[$0]) }
-            for i in 1..<n { e[i] = max(e[i], e[i - 1] - 0.12) }
-            for i in stride(from: n - 2, through: 0, by: -1) { e[i] = max(e[i], e[i + 1] - 0.12) }
-            return e
-        }
-        let paper = high(z)
-        guard paper > 0.3 else { return nil }
-        let col = smooth(envelope((0..<tx).map { i in max(paper * 0.5, high((0..<ty).map { z[$0 * tx + i] })) }))
-        let rowRaw = (0..<ty).map { j in high((0..<tx).map { z[j * tx + $0] / col[$0] }) }
-        let rowTop = max(1e-3, rowRaw.max() ?? 1)
-        let row = smooth(envelope(rowRaw.map { max(0.5, $0 / rowTop) }))
-
-        func lerp(_ p: [Double], _ t: Double) -> Double {  // t in tile units, centres at i + 0.5
-            let f = min(Double(p.count - 1), max(0, t - 0.5))
-            let i = Int(f), r = f - Double(i)
-            return i + 1 < p.count ? p[i] * (1 - r) + p[i + 1] * r : p[i]
-        }
-        var grid = [Double](repeating: 0, count: g * g)
-        for y in 0..<g {
-            for x in 0..<g {
-                let c = lerp(col, (Double(x) + 0.5) / Double(g) * Double(w) / Double(tile))
-                let r = lerp(row, (Double(y) + 0.5) / Double(g) * Double(h) / Double(tile))
-                grid[y * g + x] = c * r
-            }
-        }
-        let peak = grid.max() ?? 1
-        guard peak > 0, (grid.min() ?? peak) / peak < 0.97 else { return nil }  // already even
+        guard let grid = ScanShading.map(lum: px.luminance(), width: px.width, height: px.height, size: g) else { return nil }
 
         // Float RGBA CGImage, row 0 = top of the page.
         var data = [Float](repeating: 1, count: g * g * 4)
         for i in 0..<(g * g) {
-            let r = Float(max(0.5, grid[i] / peak))
+            let r = grid[i]
             data[i * 4] = r; data[i * 4 + 1] = r; data[i * 4 + 2] = r
         }
         let bytes = Data(bytes: data, count: data.count * 4)
@@ -785,8 +751,21 @@ enum ImageProcessor {
 
     // MARK: Auto crop
 
-    /// Returns the content rectangle in the image's Core Image coordinates, or nil when there is nothing to trim.
-    static func detectContentBox(of image: CIImage) -> CGRect? {
+    struct ContentBox {
+        /// The page content, in the image's Core Image coordinates.
+        var box: CGRect
+        /// The image without the edges that hold scan leftovers (border, page number, stamp).
+        var clean: CGRect
+        var spots: [ScanCleanup.Spot]
+    }
+
+    /// Finds the page content, or nil when there is nothing to trim.
+    /// - Parameters:
+    ///   - cleanMarks: also go past slanted or partial scanner borders and small marks in the margin.
+    ///   - tilt: angle already corrected by the deskew step.
+    ///   - known: marks that repeat through the volume.
+    static func detectContentBox(of image: CIImage, cleanMarks: Bool, tilt: Double = 0,
+                                 known: [ScanCleanup.Spot] = []) -> ContentBox? {
         let e = image.extent
         let scale = min(1.0, 1000 / max(e.width, e.height))
         let small = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
@@ -796,40 +775,18 @@ enum ImageProcessor {
         else { return nil }
         let w = px.width, h = px.height
         let lum = px.luminance()
-
-        /// A uniform line is blank. A uniformly dark line is a scanner border only while it
-        /// touches the page edge: once white paper has been trimmed on that side, a dark line is
-        /// artwork (a panel frame, a solid black area) and trimming stops there.
-        func isEmpty(count: Int, sawPaper: inout Bool, at: (Int) -> UInt8) -> Bool {
-            guard count > 0 else { return true }
-            var sum = 0
-            for i in 0..<count { sum += Int(at(i)) }
-            let mean = sum / count
-            var outliers = 0
-            for i in 0..<count where abs(Int(at(i)) - mean) > 50 { outliers += 1 }
-            guard outliers <= max(1, count / 150) else { return false }
-            if mean >= 128 { sawPaper = true; return true }
-            return !sawPaper
-        }
-
-        var x0 = 0, x1 = w, y0 = 0, y1 = h
-        var paperT = false, paperB = false, paperL = false, paperR = false
-        let maxX = Int(Double(w) * 0.3), maxY = Int(Double(h) * 0.3)
-        for _ in 0..<2 {
-            while y0 < maxY && isEmpty(count: x1 - x0, sawPaper: &paperT, at: { lum[y0 * w + x0 + $0] }) { y0 += 1 }
-            while (h - y1) < maxY && isEmpty(count: x1 - x0, sawPaper: &paperB, at: { lum[(y1 - 1) * w + x0 + $0] }) { y1 -= 1 }
-            while x0 < maxX && isEmpty(count: y1 - y0, sawPaper: &paperL, at: { lum[(y0 + $0) * w + x0] }) { x0 += 1 }
-            while (w - x1) < maxX && isEmpty(count: y1 - y0, sawPaper: &paperR, at: { lum[(y0 + $0) * w + x1 - 1] }) { x1 -= 1 }
-        }
-        let trimmed = x0 > 1 || y0 > 1 || (w - x1) > 1 || (h - y1) > 1
-        guard trimmed, x1 - x0 > w * 2 / 5, y1 - y0 > h * 2 / 5 else { return nil }
+        let result = cleanMarks
+            ? ScanCleanup.analyze(lum: lum, width: w, height: h, tilt: tilt, known: known)
+            : ScanCleanup.trim(lum, w, h).map { ScanCleanup.Result(insets: $0, dirty: .init(), spots: []) }
+        guard let found = result else { return nil }
 
         // sample (top-left origin) -> Core Image (bottom-left origin)
         let fx = e.width / CGFloat(w), fy = e.height / CGFloat(h)
-        return CGRect(x: e.minX + CGFloat(x0) * fx,
-                      y: e.minY + CGFloat(h - y1) * fy,
-                      width: CGFloat(x1 - x0) * fx,
-                      height: CGFloat(y1 - y0) * fy)
+        func rect(_ i: ScanCleanup.Insets) -> CGRect {
+            CGRect(x: e.minX + CGFloat(i.left) * fx, y: e.minY + CGFloat(i.bottom) * fy,
+                   width: CGFloat(w - i.left - i.right) * fx, height: CGFloat(h - i.top - i.bottom) * fy)
+        }
+        return ContentBox(box: rect(found.insets), clean: rect(found.dirty), spots: found.spots)
     }
 }
 

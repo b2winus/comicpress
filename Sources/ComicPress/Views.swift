@@ -690,12 +690,13 @@ struct OptionsPanel: View {
             Toggle(L("Straighten tilted pages"), isOn: $model.settings.deskew)
             Toggle(L("Crop borders automatically"), isOn: $model.settings.autoCrop)
             if model.settings.autoCrop {
+                Toggle(L("Remove page numbers and scan marks"), isOn: $model.settings.cleanScanMarks)
                 LabeledSlider(title: L("Margin to keep"), value: $model.settings.cropMarginPercent,
                               range: 0...8, format: "%.1f%%")
             }
             Toggle(L("White balance (fix yellowed paper)"), isOn: $model.settings.whiteBalance)
             Toggle(L("Auto levels (true black and white)"), isOn: $model.settings.autoLevels)
-            Toggle(L("Even out scan lighting"), isOn: $model.settings.flattenLighting)
+            Toggle(L("Remove scan shadows"), isOn: $model.settings.flattenLighting)
             Toggle(L("Match tone across the whole volume"), isOn: $model.settings.uniformTone)
         }
         Section(L("Tone")) {

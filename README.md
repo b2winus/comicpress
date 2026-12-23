@@ -11,10 +11,11 @@
 | 메타데이터 | 제목, 시리즈, 권 번호, 글, 그림, 출판사, 연도, 언어, 장르, 줄거리. 파일 이름과 기존 ComicInfo.xml / EPUB / PDF 정보에서 자동으로 채우고, 변환 중에도 고칠 수 있습니다. 여러 권을 선택해 공통 항목을 한 번에 넣거나 목록 순서대로 권 번호를 매길 수 있어요 |
 | 앱 언어 | English, 한국어, 日本語, 简体中文, Français, Español (옵션 → 앱 → 언어, 또는 ⌘,) |
 | 기울기 펴기 | 칸 테두리와 글줄의 가로·세로 투영으로 ±3° 안의 스캔 기울기를 0.05° 단위로 찾아 바로 세웁니다. 가로선과 세로선이 같은 각도로 기울었을 때만 돌리므로, 비스듬한 칸이나 효과선 같은 그림 속 사선에는 반응하지 않습니다. 펼침 페이지는 양쪽을 따로 재서 서로 다르면(책등 휨) 돌리지 않습니다 (0.10.4) |
-| 테두리 자르기 | 흰 여백, 스캐너의 검은 테두리, 제본 그림자처럼 균일한 가장자리를 잘라내고 원하는 만큼 여백을 다시 붙입니다 |
+| 테두리 자르기 | 흰 여백, 스캐너의 검은 테두리처럼 균일한 가장자리를 잘라내고 원하는 만큼 여백을 다시 붙입니다 |
+| 쪽번호·스캔 흔적 정리 | 비스듬하거나 일부만 남은 검은 테두리, 쪽번호, 스캐너 날짜·파일명, 먼지까지 잘라냅니다. 그림과 떨어져 여백에 있는 것만 지우고, 말풍선·작가 코멘트·페이지 끝까지 닿는 그림은 남깁니다. 여러 쪽의 같은 자리에 반복되는 글자를 스캔 흔적으로 봅니다 (0.11.0, 명령줄 `--no-scan-cleanup`으로 끄기) |
 | 화이트밸런스 | 종이 색(가장 밝은 5% 픽셀)을 찾아 누런기·푸른기를 중성 흰색으로 맞춥니다 |
 | 자동 레벨 | 잉크는 진한 검정, 종이는 흰색이 되도록 맞추고, 중간톤 감마로 스크린톤을 e잉크에 맞게 진하게 합니다 |
-| 조명 균일화 | 스캔할 때 생긴 그림자(제본 쪽, 모서리)를 종이 밝기 추정으로 나눠 평평한 흰색으로 만듭니다 |
+| 스캔 그림자 없애기 | 제본 쪽이나 가장자리에 생긴 그림자를 찾아 종이 밝기를 고르게 폅니다. 비스듬한 그림자, 펼침면 가운데의 제본 그림자, 진한 그림자(최대 약 3.3배 보정)도 처리하고, 회색 톤 칸은 그대로 둡니다 (0.11.0에서 개선) |
 | 권 전체 톤 맞추기 | 권에서 12쪽을 골라 종이색·검정·흰색 기준의 중앙값을 구하고, 튀는 페이지를 그 기준에 맞춥니다 |
 | 대비 · 선명도 | 대비(contrast)와 선명도(clarity, 큰 반경 로컬 대비) 슬라이더 |
 | 온라인 정보 | AniList(시리즈 정보), MangaDex(권별 표지, 한국어 제목), 카카오 책(국내 출간본: 권마다 제목·출판사·출간일·큰 표지, 0.9.4), Google Books(출간본 정보)에서 메타데이터와 표지를 가져옵니다. 버튼을 눌렀을 때만 검색어가 전송됩니다. 카카오 책만 무료 REST API 키가 필요합니다 ([Kakao Developers](https://developers.kakao.com/console/app)에서 앱을 만들고 REST API 키를 검색 창에 넣으면 키체인에 보관, 명령줄은 `KAKAO_REST_API_KEY` 환경 변수). 여러 권을 고르고 한 권을 적용하면 같은 출판사의 나머지 권을 권마다 찾아 넣습니다 |
@@ -117,7 +118,7 @@ dist/ComicPress.app/Contents/MacOS/ComicPress --convert 원피스01.cbz 스캔�
     --preset sn-manta --format pdf
 dist/ComicPress.app/Contents/MacOS/ComicPress --convert --list-presets
 ```
-옵션: `--ltr`, `--color`, `--gray`, `--no-deskew`, `--no-crop`, `--no-split`, `--format cbz|epub|pdf|folder`,
+옵션: `--ltr`, `--color`, `--gray`, `--no-deskew`, `--no-crop`, `--no-scan-cleanup`, `--no-split`, `--format cbz|epub|pdf|folder`,
 `--naming title|seriesVolume|original`, `--series`, `--volume`, `--writer`, `--title`, `--lang ko`
 
 명령줄 모드는 `SANDBOX=0 ./build.sh` 로 빌드한 앱에서 쓰세요 (샌드박스 앱은 터미널에서 임의 경로를 읽을 수 없습니다).
@@ -135,6 +136,7 @@ Sources/ComicPress/
   Metadata.swift        메타데이터 모델, 파일 이름 분석, 기존 정보 읽기
   L10n.swift            6개 언어 번역
   ImageProcessor.swift  보정 파이프라인 (Core Image)
+  ScanCleanup.swift     스캔 테두리·쪽번호·그림자 찾기
   Writers.swift         CBZ/EPUB/PDF/폴더 쓰기
   Exporter.swift        병렬 변환
 ```
